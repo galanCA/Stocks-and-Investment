@@ -24,6 +24,9 @@ Never place test files next to the code they test.
 - Tests must run offline: no network access. Feed fixture data through the
   data-source boundary instead of calling live APIs.
 - Run the full suite from the repository root with `pytest`.
+- CI (GitHub Actions) runs the full suite on every pull request and on
+  every push to master. Master is protected: a pull request cannot merge
+  while its CI check fails — never merge a red PR.
 
 ## Running
 
