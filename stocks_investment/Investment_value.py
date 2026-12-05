@@ -1,10 +1,5 @@
-# Add new path
-import sys
-sys.path.append('..\\..\\Py2GoogleDrive\\mainCode\\')
-
 # Build/Import libraries
-from google_sheet_class import Gsheet
-from stock import stock
+from .stock import stock
 import numpy as np
 import pandas as pd
 import datetime
@@ -73,6 +68,9 @@ def Investment_data(stock_hist, Book, day_value="Close"):
 def main():
 
 	# Extract the data from g sheets
+	# TODO(#36): replace with the in-repo sheets wrapper
+	from google_sheet_class import Gsheet
+
 	test = Gsheet(MAINSPREADSHEET_ID)
 	raw = test.get_values()
 	

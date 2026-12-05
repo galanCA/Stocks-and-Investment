@@ -1,0 +1,47 @@
+# AGENTS.md
+
+Guidance for AI agents and automated contributors working in this repository.
+Humans are welcome to read it too.
+
+## Project context
+
+A personal finance toolkit built around a `stock` class (price history,
+technical indicators, fundamental analysis), a Graham-style value-investing
+screener, portfolio tracking, and tradebill momentum scoring. The codebase
+was dormant from 2021 and is being revived; the revival spec and its ticket
+sequence live in the GitHub issue tracker for this repository.
+
+Target platform: modern Python 3 (3.12+).
+
+## Tests
+
+**All tests live in the `tests/` directory at the repository root.**
+Never place test files next to the code they test.
+
+- New work comes with tests in `tests/`, one test module per area,
+  named `tests/test_<area>.py`.
+- Test fixtures (saved payloads, sample data files) go in `tests/fixtures/`.
+- Tests must run offline: no network access. Feed fixture data through the
+  data-source boundary instead of calling live APIs.
+- Run the full suite from the repository root with `pytest`.
+
+## Running
+
+- Entry-point scripts run from the repository root, e.g.
+  `python -m stocks_investment.value_investment_lookup`.
+- Install dependencies with `pip install -r requirements_stock_class.txt`
+  (analysis core) or `pip install -r requirements.txt` (everything: core,
+  Google Sheets / email integrations, and pytest).
+
+## Conventions
+
+- No Python 2 constructs: no print statements, no `xrange`, no
+  string-literal `is` comparisons.
+- Module-level code must be side-effect free (no network calls, no plots,
+  no file writes on import). Demo and entry code goes under
+  `if __name__ == "__main__":`.
+- Never commit credentials or personal data. Secrets live in the
+  gitignored config file.
+- Prefer the project's domain vocabulary (`trade_history`, the `Book`,
+  `Principal`, the Impulse System, the defensive-investor criteria) when
+  naming things.
