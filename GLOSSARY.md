@@ -41,6 +41,28 @@ The market value of currently held shares at a point in time.
 
 ### Screening
 
+**Run**:
+One execution of the screener over a ticker universe, identified by its
+date.
+_Avoid_: execution, batch
+
+**Candidate**:
+A ticker that satisfied every enabled defensive-investor criterion in a
+run.
+_Avoid_: passing stock, pick, hit
+
+**Research sheet**:
+The Google Sheet that accumulates run blocks as the durable record for
+later research.
+
+**Run block**:
+The dated table a run appends to the research sheet: run header, column
+headers, then a row per candidate with its criterion values.
+
+**Checkpoint**:
+The local, resumable record of a run's per-ticker progress; restarting
+continues after the last checkpointed ticker.
+
 **Defensive-investor criteria**:
 The Graham-inspired filter a ticker must satisfy: price ceiling, current
 ratio, trailing P/E, price-to-book, enterprise size, earnings stability,
