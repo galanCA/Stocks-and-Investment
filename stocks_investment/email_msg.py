@@ -61,4 +61,8 @@ def email_information(file):
 
 
 if __name__ == '__main__':
-	emailMessage("galanc3.3@gmail.com","galanc3.3@gmail.com","Vivaldi3","Test","This is a test\n to undertand how email work\t thank you")
+	# Demo: credentials come from the gitignored config file, never from code.
+	# See email_information() for the expected key=value format.
+	to_email, from_email, pwd_email, title, _ = email_information('email_passwd.init')
+	emailMessage(to_email, from_email, pwd_email, "Test",
+		"This is a test\n to understand how email work\t thank you")

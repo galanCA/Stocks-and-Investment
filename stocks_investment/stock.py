@@ -69,26 +69,19 @@ Goal is to extract
 '''
 
 # Libraries
-import requests
 import json
-import argparse
 import datetime
-import time
-import itertools
-import numpy
 
-
+import numpy as np
+import requests
 from functools			import reduce
 from ftplib 			import FTP
-from lxml 				import html 
-from time 				import sleep
-from collections 		import OrderedDict
-from time 				import sleep
 from yahoofinancials 	import YahooFinancials
-from math 				import sqrt, isnan
-from pylab 				import *
-from matplotlib.dates 	import  DateFormatter, WeekdayLocator, HourLocator, \
-     							DayLocator, MONDAY, SecondLocator
+from math 				import sqrt
+from matplotlib.dates 	import  DateFormatter, WeekdayLocator, DayLocator, \
+      							MinuteLocator, MONDAY, date2num
+from matplotlib.lines 	import Line2D
+from matplotlib.patches 	import Rectangle
 
 # Libraries with different names
 import pandas 					as pd
@@ -948,7 +941,7 @@ class Fundamental_Analysis(object):
 			self.__createIncomeMetrics('quarterly')
 			return self.income_stmts
 
-		if self.prev_timeline is 'quarterly':
+		if self.prev_timeline == 'quarterly':
 			self.__createIncomeMetrics("quarterly")
 			return self.income_stmts
 
@@ -1669,7 +1662,7 @@ class stock(Technical_Analysis,Fundamental_Analysis):
 				except KeyError:
 					# Find how to tell if there is no data
 					head_top = hist.loc[hist.head(1).index[0]]
-					head_top.iloc[:] = NaN
+					head_top.iloc[:] = np.nan
 					head_top.name = prev_d
 					Qtrade = Qtrade.append(head_top, sort=False)
 
@@ -1904,165 +1897,3 @@ def getSP500TickerList():
 	table = data[0]
 	return table
 
-########### Test Cases ##############
-def __testStockProperties():
-	ticker = 'ITA'
-	print ("Fetching data for %s"%(ticker))
-	scraped_data = ETF_parse(ticker)
-	print ("Writing data to output file")
-	print ("Data: ", scraped_data )
-
-def __historicTest():
-	#ticker = 'ITA'
-	ticker = 'AAPL'
-	apple_data = historic_stock(ticker)
-	#print (apple_data )
-
-def __classTest():
-	#ticker = 'ITA'
-	ticker = 'AAPL'
-	apple_stock = stock(ticker)
-	apple_stock.RSI()
-
-def __supTest():
-	ticker = 'AAPL'
-	apple_stock = stock(ticker)
-	apple_stock.support_breach()
-
-def __parent_classes():
-	# stock
-	AOK = stock('BRK-B')
-	#print (ITA.trade_history.index[0])
-	#print (TTMI.trade_history)
-	AOK.plot_line()
-	AOK.plot()
-	#TTMI.RSI()
-	#crypto
-	#ETH = cryptocurrency('ETH', amount='7000')
-	#print (ETH.trade_history["date"])
-
-	#print ("ETH: ", ETH.trade_history["date"])
-	#print (ETH.time_interval(datetime.timedelta(days=1)))
-	#ETH.plot()
-
-def __other_test():
-	result = web.DataReader('AAPL', 'yahoo', '2018-01-01', '2019-01-01')
-	print (result)
-
-def __fundamental_test():
-	# Set up
-	ticker =  "KO"
-	TRL = stock(ticker)
-
-	#print ("Balance: ", TRL.balance()[0])
-	#print ("Income: ", TRL.income()[0])
-	#print ("Cash: ",TRL.cash()[0])
-	#print ("Profile: ", TRL.profile())
-	#print ("Ratios: ", TRL.ratios())
-
-	#for s in TRL.company_ratio:
-	#	print(s.keys())
-
-	# Valuations
-	#print ( "enterprise value: ", TRL.enterpriseValue())
-	#print ( "EV per Revenue: ", TRL.EVperRevenue())
-	#print ( "book Value: ", TRL.bookValue())
-	#print ( "Price Book Value: ", TRL.BookValuePerShare()) 
-	#print ( "price Sales Ratio: ", TRL.priceSalesRatio())
-	
-	
-	
-	# Finances 
-	#print(TRL.RevenuePerShare())
-	#print(TRL.currentRatio("quarterly"))
-
-	# Trading
-	#print ( "TTM EPS: ", TRL.trailingEPS())
-	#print ("TTM PE: ", TRL.trailingPE())
-	#print(TRL.bookValuePerShare())
-	#print(TRL.grahamNumber())
-	#print(TRL.priceGraham())
-	#print(TRL.pricePerBookValue())
-
-	#print (TRL.trading)
-	
-	#print (TRL.cash('quarterly'))
-	#print(TRL.outstandingShares())
-	#print (TRL.EPS('quarterly'))
-	#print (TRL.bookValue())
-	#print (TRL.marketCap())
-	#print (TRL.enterpriseValue())
-	#print (TRL.priceBookValue())
-	#print (TRL.EVperRevenue())
-	#print (TRL.priceSalesRatio())
-	#print (TRL.priceBookRatio('quarterly'))
-	#print (TRL.RevenuePerShare())
-	#print (TRL.priceSalesRatio())
-	#try:
-	#	print (TRL.currentRatio('quarterly'))
-	#except Exception as insta:
-	#	print ("shit")
-	#print (TRL.EBITDA())
-	#print (TRL.enterpriseEBITDA())
-	#print(TRL.grahamNumber('quarterly'))
-	#print(TRL.priceGraham('quarterly'))
-	#print(TRL.priceEarning('quarterly'))
-	#print(TRL.valuations) 
-	
-
-	# Single output
-	
-
-	#print TRL.valuations[["book value per share","Price-Book", "PB"]]
-	#print TRL.trade_history
-	#print TRL.financial
-
-def __time_lookup_day_values():
-	ticker = ["KO","TSLA","SPOT", "SNAP"]
-	for T in ticker:
-		TRL = stock(T)	
-		print (TRL.priceBookRatio())
-
-def __testTickerlist():
-
-	getTickerList()
-
-def __dividendsExtract():
-	ticker = 'OSN'
-	TRL = stock(ticker)
-	#print(TRL.dividends())
-	#print(TRL.dividend(from_date='2008-08-15', to_date='2018-09-15'))
-	print(TRL.dividendHist())	
-
-def __checkChange():
-	ticker = 'ADS'
-	TMK = stock(ticker)
-	TMK.income()
-	print(TMK.income_stmts)
-	TMK.currentRatio('quarterly')
-	print(TMK.financial)
-
-def __technical_test():
-	ticker =  "TSLA"
-	TRL = stock(ticker,days=400, period="weekly")
-	#print (TRL.trade_history["Close"])
-
-	#TRL.plot()
-	TRL.Impulse_System()
-	#TRL.SMA(period=50)
-	#TRL.EMA(period=22)
-	#TRL.EMA(period=11)
-	#TRL.MACD()
-	#print("plot", TRL.candle_data)
-	#print("SMA", TRL.techplot)
-	plt.show()
-
-if __name__=="__main__":
-	#__parent_classes()
-	#__other_test()
-	#__fundamental_test()
-	#__time_lookup_day_values()
-	#__testTickerlist()
-	#__dividendsExtract()
-	#__checkChange()
-	__technical_test()
