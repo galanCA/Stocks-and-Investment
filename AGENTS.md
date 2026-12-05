@@ -27,8 +27,12 @@ Never place test files next to the code they test.
 
 ## Running
 
-- Entry-point scripts run from the repository root, e.g.
-  `python -m stocks_investment.value_investment_lookup`.
+- Entry-point scripts run from the repository root via
+  `python -m stocks_investment.<module>`; each module defines its own
+  `__main__` block.
+- The revival is in progress: live data fetching and the Google Sheets
+  integration land in later tickets, so scripts that depend on them do
+  not yet run end to end.
 - Install dependencies with `pip install -r requirements_stock_class.txt`
   (analysis core) or `pip install -r requirements.txt` (everything: core,
   Google Sheets / email integrations, and pytest).

@@ -1,6 +1,7 @@
 # Core analysis dependencies: the stock class, indicators, investing math.
 # Install with: pip install -r requirements_stock_class.txt
-beautifulsoup4>=4.12
+# Note: nothing imports lxml directly, but pandas.read_html (the S&P 500
+# ticker-list scrape) needs it as its parsing engine.
 lxml>=5.1
 matplotlib>=3.8
 numpy>=1.26

@@ -1,27 +1,31 @@
 """Every module in the package must import cleanly in a fresh interpreter.
 
-Each module is imported in its own subprocess from the repository root:
-no network calls, no plots, no file writes at import time. This pins the
-skeleton acceptance criteria as a runnable guard.
+Modules are discovered from the package itself, so new modules are
+covered automatically. Each one is imported in its own subprocess from
+the repository root. This guards against import-time failures: syntax
+errors, missing dependencies, and module-level code that crashes.
+Running offline, it also catches import-time network calls; the absence
+of import-time plots and file writes is enforced by inspection, not by
+this test.
 """
 
+import pkgutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+import stocks_investment
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 MODULES = [
     "stocks_investment",
-    "stocks_investment.stock",
-    "stocks_investment.investing",
-    "stocks_investment.email_msg",
-    "stocks_investment.Investment_value",
-    "stocks_investment.Algotrading",
-    "stocks_investment.Tradebill_Library",
-    "stocks_investment.value_investment_lookup",
+    *(
+        f"stocks_investment.{module.name}"
+        for module in pkgutil.iter_modules(stocks_investment.__path__)
+    ),
 ]
 
 
