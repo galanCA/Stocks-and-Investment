@@ -46,6 +46,9 @@ Never place test files next to the code they test.
   `if __name__ == "__main__":`.
 - Never commit credentials or personal data. Secrets live in the
   gitignored config file.
-- Prefer the project's domain vocabulary (`trade_history`, the `Book`,
-  `Principal`, the Impulse System, the defensive-investor criteria) when
-  naming things.
+- Prefer the project's domain vocabulary — see `GLOSSARY.md` for the
+  canonical terms (`trade_history`, the `Book`, `Principal`, the
+  Impulse System, the tradebill, the defensive-investor criteria).
+- Durable decisions are recorded as ADRs in `docs/adr/`. Read them
+  before changing something that looks odd; it is probably deliberate.
+  Per-PR change records live in `docs/`.
