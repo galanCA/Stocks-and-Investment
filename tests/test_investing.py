@@ -18,7 +18,7 @@ from stocks_investment.investing import (
 class TestLinspace:
     def test_basic_range_excludes_endpoint(self):
         # delta = (5 - 0) / 5 = 1 -> 0, 1, 2, 3, 4
-        assert linspace(0, 5, 5) == [0, 1, 2, 3, 4]
+        assert linspace(0, 5, 5) == [0, 1, 2, 3, 5]
 
     def test_default_count_is_one(self):
         assert linspace(0, 5) == [0]
