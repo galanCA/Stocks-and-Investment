@@ -1,5 +1,6 @@
 # Build/Import libraries
 from .stock import stock
+from .email_msg import email_information
 import numpy as np
 import pandas as pd
 import datetime
@@ -9,12 +10,6 @@ from matplotlib.dates import  DateFormatter, WeekdayLocator, HourLocator, \
 from re import sub
 from decimal import Decimal
 
-
-# Constants
-MAINSPREADSHEET_ID = '1wUBzSk-RY2fQC2Rri06v-ZJ6oHjwmhIIgBYVxncaUms'
-
-# test
-# history_investment = Gsheet(MAINSPREADSHEET_ID)
 
 def Investment_data(stock_hist, Book, day_value="Close"):
 	ticker  = stock_hist.ticker 
@@ -67,11 +62,14 @@ def Investment_data(stock_hist, Book, day_value="Close"):
 
 def main():
 
+	# Portfolio spreadsheet ID comes from the gitignored config file
+	to_email, from_email, pwd_email, title, sheet_link = email_information('email_passwd.init')
+
 	# Extract the data from g sheets
 	# TODO(#36): replace with the in-repo sheets wrapper
 	from google_sheet_class import Gsheet
 
-	test = Gsheet(MAINSPREADSHEET_ID)
+	test = Gsheet(sheet_link)
 	raw = test.get_values()
 	
 	# convert the data to list 

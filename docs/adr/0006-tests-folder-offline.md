@@ -6,8 +6,9 @@ All tests go in the `tests/` folder at the repository root — never next
 to the code they test — with fixtures in `tests/fixtures/`. The suite
 must pass with no network access: live-API tests would be flaky, slow,
 and unusable offline, so tests feed fixture data through the data-source
-boundary (ADR-0002) instead. This rule is recorded in AGENTS.md and is
-binding for agents.
+boundary (ADR-0002) instead. Until that boundary lands (tickets #31 and
+#32), the suite covers import behavior and pure math. This rule is
+recorded in AGENTS.md and is binding for agents.
 
 ## Consequences
 

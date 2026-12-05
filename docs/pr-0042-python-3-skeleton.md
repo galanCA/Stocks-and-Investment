@@ -37,9 +37,13 @@ belongs to later tickets.
 - **AGENTS.md**: tests-placement rule, running and install instructions,
   conventions.
 - **Security**: the demo credentials in the email module redacted — it
-  now reads the gitignored config file like production code. The full
-  email work is #37; credential rotation stays with the maintainer
-  (#27).
+  now reads the gitignored config file like production code. The
+  portfolio spreadsheet ID likewise moved from a module-level constant to
+  the config file, and the config path is repo-root relative, matching
+  the documented run command. The full email work is #37; credential
+  rotation stays with the maintainer (#27). Note: the old email values
+  remain reachable in git history (on master and this branch's first
+  commit) — rotation, not history rewriting, is the remedy.
 - **`.gitignore`:** rewritten for Python (the old entries ignored a
   future `README.txt`); `email_passwd.init` and `TOKEN` stay ignored.
 
@@ -58,6 +62,15 @@ tickets), 0004 (list-of-dicts — upcoming ticket #32), 0005
 
 ## Review
 
-Two-axis review (standards + spec) ran against the branch; its findings
-shaped the follow-up commit: credential redaction, honest AGENTS.md
-wording, `pkgutil` test discovery, and the `beautifulsoup4` drop.
+Two review rounds ran against the branch (two-axis each: standards +
+spec). Round one produced the credential redaction, honest AGENTS.md
+running wording, `pkgutil` test discovery, and the `beautifulsoup4`
+drop. A flash-model re-review of the complete branch produced: the
+AGENTS.md entry-point fix (`stock` is a library module, not an entry
+script), the spreadsheet ID externalized to the config file, the
+repo-root config path, and an ADR-0006 tense fix.
+
+Declined with rationale: refactoring the screener's five duplicated
+universe-mode branches (ticket #35 reworks that code) and removing the
+unused `month_income` parameter from the returns-grid function
+(pre-existing public API, pinned by tests).

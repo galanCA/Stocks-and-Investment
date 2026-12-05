@@ -208,7 +208,7 @@ def valueStocks(ticker, sheetClass, cellnumber):
 	return msg
 
 def main():
-	to_email, from_email, pwd_email, title, sheet_link = email_information('../../email_passwd.init')
+	to_email, from_email, pwd_email, title, sheet_link = email_information('email_passwd.init')
 
 	# TODO(#36): replace with the in-repo sheets wrapper
 	from google_sheet_class import Gsheet
