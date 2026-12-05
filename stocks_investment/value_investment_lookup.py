@@ -1,11 +1,6 @@
-import sys
-sys.path.append('../Functions and Libs/')
-sys.path.append('../../Py2GoogleDrive/mainCode')
-
-from stock import stock, getNASDAQTickerList, getSP500TickerList, getOtherTickerList
+from .stock import stock, getNASDAQTickerList, getSP500TickerList, getOtherTickerList
 from decimal import *
-from email_msg import emailMessage, email_information
-from google_sheet_class import Gsheet
+from .email_msg import emailMessage, email_information
 
 
 def defensive_investor_portafolio(ticker, highprice=10000, 
@@ -213,8 +208,11 @@ def valueStocks(ticker, sheetClass, cellnumber):
 	return msg
 
 def main():
-	to_email, from_email, pwd_email, title, sheet_link = email_information('../../email_passwd.init')
-	
+	to_email, from_email, pwd_email, title, sheet_link = email_information('email_passwd.init')
+
+	# TODO(#36): replace with the in-repo sheets wrapper
+	from google_sheet_class import Gsheet
+
 	watchlist = Gsheet(sheet_link)
 
 	tickerSwitcher = "Full"
@@ -223,7 +221,7 @@ def main():
 	tickerSwitcher = "ticker list"
 	#tickerSwitcher = "S&P500"
 
-	if tickerSwitcher is "ticker list":
+	if tickerSwitcher == "ticker list":
 		print ("Specific Ticker")
 		ticker_list = ["AAPL","TSLA"]
 
@@ -236,7 +234,7 @@ def main():
 			if worthy:
 				passTestStock.append(ticker)
 
-	elif tickerSwitcher is "S&P500":
+	elif tickerSwitcher == "S&P500":
 		print("S&P 500 list")
 		SP500_ticker = getSP500TickerList()
 		passTestStock = []
@@ -254,7 +252,7 @@ def main():
 
 		print("Stock to look into: ", passTestStock)
 
-	elif tickerSwitcher is "NASDAQ":
+	elif tickerSwitcher == "NASDAQ":
 		print ("NASDAQ List")
 		ticker_nasdaq = getNASDAQTickerList()
 		passTestStock = []
@@ -272,7 +270,7 @@ def main():
 				if worthy:
 					passTestStock.append(ticker["Symbol"])
 
-	elif tickerSwitcher is "Other":
+	elif tickerSwitcher == "Other":
 		print ("Other List")
 		passTestStock = []
 		ticker_other = getOtherTickerList()
@@ -290,7 +288,7 @@ def main():
 				if worthy:
 					passTestStock.append(ticker["NASDAQ Symbol"])
 
-	elif tickerSwitcher is "Full":
+	elif tickerSwitcher == "Full":
 		print("Full")
 		passTestStock = []
 		ticker_nasdaq = getNASDAQTickerList()

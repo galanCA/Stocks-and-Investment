@@ -2,12 +2,13 @@
 
 
 # Libraries
-from stock import stock
+from .stock import stock
 import numpy as np
 
 import matplotlib.pyplot 		as plt
 
-def wsbMomentum(ticker,n_days=400,fEMA_period=22,sEMA_period=11,ema_IS=13, fast_ema_IS=12, slow_ema_IS=26, `signal_IS=9):
+
+def wsbMomentum(ticker, n_days=400, fEMA_period=22, sEMA_period=11, ema_IS=13, fast_ema_IS=12, slow_ema_IS=26, signal_IS=9):
 	'''
 	Weekly Impulse: 0, red; 1, green; 2, neutral after red.
 	Daily Impulse: 0, red; 1, green; 2, neutral after red.
