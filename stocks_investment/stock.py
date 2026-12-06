@@ -1,72 +1,12 @@
-'''
-Author: Cesar Galan
-date created: 2/5/2018
-Function: class to get stock data and crypto from multiples places
+"""
+Stock and market data for the Stocks and Investment toolkit.
 
-
-Todo:
-1) plotting the correct date
-3) Add import EDGAR
-4) Add Volume to the plots
-5) Use Volume as an indicator
-
-Working on:
-2) being able to get more than 2000 data points for crypto
-'''
-'''
-Goal is to extract 
-	Valuations measures
-		Market Cap 					- Done
-		Enterprise Value 			- Done
-		Trailing P/E 				- To work on
-		Foward P/E 					- To work on
-		PEG Ratio 					- To work on
-		Price/Sales 				- Done
-		Price/Book 					- Done
-		Enterprise Value/Revenue 	- Done
-		Enterprise Value/EBITDA 	- To work on - Developt EBITDA first 
-		ROTS 						- To work on
-		Book Value 					- Done
-
-	Financials
-		Profit Margin				- To work on, might be on balance sheet
-		Operating Margin			- To work on, might be on balance sheet
-		Return on assets
-		Return on Equity
-		Revenue 					- Income statement
-		Revenue Per Share 			- Done 
-		Quarterly Revenue Growth 	
-		Gross Profit
-		EBITDA						- To work on
-		Net Income Avi to Common
-		Dilute EPS
-		Quarterly Earnings Growth
-		Total Cash 
-		Total Cash Per Share
-		Total Debt
-		Total Debt/Equity
-		Current Ratio 				- Done
-		Book Value per share 		- Done
-		Operating Cash Flow
-		Levered Free Cash Flow
-		EPS 						- Done
-		TTM 						- To work on
-		ROE
-
-	Trading informations - single values0
-		Beta
-		50-Day Moving Average
-		200 DayMoving Average
-		Avg Vol (3Month)
-		Shares Outstanding 			- last quarterly report - Done
-		Float
-		% Held by Insiders
-		% Held by institutions
-		Shares Shorts
-		Short Ratio
-		Short% of Float
-		Shares Shorts (Prior Month)
-'''
+The stock class combines Technical_Analysis (price history, indicators,
+plots) and Fundamental_Analysis (statements, profile, dividends) behind
+the data-source boundary (ADR-0002). All network fetching lives in the
+data_source module; canonical shapes are documented in the ADRs and the
+revival tickets live in the project issue tracker.
+"""
 
 # Libraries
 import datetime
@@ -75,7 +15,6 @@ import numpy as np
 import requests
 from functools			import reduce
 from ftplib 			import FTP
-from yahoofinancials 	import YahooFinancials
 from math 				import sqrt
 from matplotlib.dates 	import  DateFormatter, WeekdayLocator, DayLocator, \
       							MinuteLocator, MONDAY, date2num
@@ -85,872 +24,353 @@ from matplotlib.patches 	import Rectangle
 # Libraries with different names
 import pandas 					as pd
 import matplotlib.pyplot 		as plt
-import decimal 					as dRep
 
 # The data-source boundary (ADR-0002): the only network-facing module
 from .data_source import DataSource, YFinanceDataSource
 
 
-dRep.getcontext().prec = 3
-
-
 class Fundamental_Analysis(object):
-	# Create valuations, Financial and Trading information for pandas
-	def __init__(self, ticker):
-		'''
-		'''
-		self.fundamentals = YahooFinancials(ticker)
+	'''
+	Fundamental analysis through the data-source boundary (ADR-0002).
 
-	def profile(self, timeline='annual'):
-		self.__timelineCheck(timeline)
-		self.company_profile = self.__profile(timeline)
+	Canonical representation (ADR-0004): financial statements and the
+	derived metric containers are lists of per-period dicts, one dict per
+	period, each row carrying a 'date' key. Unimplemented metrics raise
+	NotImplementedError; missing data raises a ValueError naming the
+	ticker and the missing piece — never a sentinel value.
+	'''
 
+	def __init__(self, ticker, data_source=None):
+		self.ticker = ticker
+		if data_source is not None:
+			self.data_source = data_source
+
+	'''
+	################# Statements and profile ####################
+	'''
+	def profile(self):
+		'''
+		The ticker's profile: current profile fields, no timeline concept
+		'''
+		self.company_profile = self.data_source.profile(self.ticker)
 		return self.company_profile
 
 	def balance(self, timeline='annual'):
 		self.__timelineCheck(timeline)
-		self.balance_stmts = self.__statements(timeline, 'balance')
-
+		if hasattr(self, "balance_stmts"):
+			return self.balance_stmts
+		self.balance_stmts = self.data_source.balance_statements(self.ticker, timeline=timeline)
 		if len(self.balance_stmts) == 0:
-			return None
-
+			raise ValueError("%s: no balance sheet statements available" % self.ticker)
 		return self.balance_stmts
 
 	def income(self, timeline='annual'):
 		self.__timelineCheck(timeline)
-		self.income_stmts = self.__statements(timeline, 'income')
-		
-		if len(self.income_stmts) == 0 :
-			return None
-		
+		if hasattr(self, "income_stmts"):
+			return self.income_stmts
+		self.income_stmts = self.data_source.income_statements(self.ticker, timeline=timeline)
+		if len(self.income_stmts) == 0:
+			raise ValueError("%s: no income statements available" % self.ticker)
 		return self.income_stmts
 
 	def cash(self, timeline='annual'):
 		self.__timelineCheck(timeline)
-		self.cash_stmts = self.__statements(timeline, 'cash')
-		
+		if hasattr(self, "cash_stmts"):
+			return self.cash_stmts
+		self.cash_stmts = self.data_source.cash_statements(self.ticker, timeline=timeline)
 		if len(self.cash_stmts) == 0:
-			return None
-
+			raise ValueError("%s: no cash flow statements available" % self.ticker)
 		return self.cash_stmts
-
-	def ratios(self, timeline='annual'):
-		'''
-		'''
-		self.__timelineCheck(timeline)
-		self.company_ratio = self.__ratios(timeline)
-		return self.company_ratio
-
-	def metrics(self, timeline='annual'):
-		self.__timelineCheck(timeline)
-		self.key_metrics = self.__metrics(timeline)
-		return self.key_metrics
-
 
 	'''
 	################# Information Derived from statements ####################
 	'''
-
-	'''
-	### Valuations ####
-	self.__createValuationMetrics()
-	self.valuations
-	'''
 	def enterpriseValue(self, timeline='annual'):
+		'''
+		Enterprise Value: how much it would cost to buy the company outright
+
+		https://www.investopedia.com/terms/e/enterprisevalue.asp
+		'''
 		self.__timelineCheck(timeline)
-		'''
-		Enterprise Value: How much would it cost to buy the company outright
-		
-		Link: https://www.investopedia.com/terms/e/enterprisevalue.asp
-		'''
-		# Check if data has being loaded
 		self.__createBalanceMetrics(timeline)
 		self.__createValuationMetrics(self.balance_stmts)
 		self.__createProfile()
 
-		# check if statemnts values exists
-		if not self.__missingStatementInformation(self.balance_stmts,"Total debt"): return -1
-		if not self.__missingStatementInformation(self.balance_stmts,"Cash and cash equivalents"): return -1
+		for i in range(0, len(self.valuations)):
+			debt = self.__require(self.balance_stmts[i], "Total debt", "balance sheet")
+			cash = self.__require(self.balance_stmts[i], "Cash and cash equivalents", "balance sheet")
+			self.valuations[i]["EV"] = self.company_profile['mktCap'] + debt - cash
 
-		EV = []
-		for i in range(0,len(self.valuations)):
-			self.valuations[i]["EV"] = self.company_profile['mktCap'] + self.balance_stmts[i]["Total debt"] - self.balance_stmts[i]["Cash and cash equivalents"]
-
-		
 		return self.valuations
 
 	def EVperRevenue(self, timeline='annual'):
+		'''
+		Enterprise Value per revenue
+		'''
 		self.__timelineCheck(timeline)
-		'''
-		Enterprise Value per revenue: 
-		'''
-		# Check if data has being loaded
 		self.__createIncomeMetrics(timeline)
 		self.__createValuationMetrics(self.income_stmts)
-		
-		# check if statemnts values exists
-		if not self.__missingStatementInformation(self.valuations,"EV"): 
-			print("actually")
+
+		if len(self.valuations) == 0 or "EV" not in self.valuations[0]:
 			self.enterpriseValue(timeline)
 
-		# Calculate
 		for i in range(0, len(self.income_stmts)):
-			self.valuations[i]["ev_revenue"] = self.valuations[i]["EV"]/self.income_stmts[i]["Revenue"]
+			revenue = self.__require(self.income_stmts[i], "Revenue", "income statement")
+			self.valuations[i]["ev_revenue"] = self.valuations[i]["EV"]/revenue
 
 		return self.valuations
 
 	def fowardPE(self, timeline='annual'):
-		'''
-		foward PE ratio
-		'''
-		raise Exception("To be developt")
-		self.__timelineCheck(timeline)	
+		raise NotImplementedError("fowardPE is not implemented (revival spec: unimplemented metrics stay explicit)")
 
 	def bookValue(self, timeline='annual'):
 		'''
-		book value: tangable assets minus liabilities
-		Tangable assets define as total assets minus intangable assets
+		Book value: tangible assets minus liabilities. Tangible assets are
+		total current assets minus goodwill and intangible assets.
 
-		Assuptions: Current outstanding shares are the same througout the years
+		Assumption: current outstanding shares are the same throughout the years
 
 		https://www.investopedia.com/terms/b/bookvalue.asp
 		'''
 		self.__timelineCheck(timeline)
-		# Check if the data has being loaded
 		self.__createBalanceMetrics(timeline)
 		self.__createValuationMetrics(self.balance_stmts)
 
-		# Check if information is missing
-		if not self.__missingStatementInformation(self.balance_stmts,"Goodwill and Intangible Assets"): return -1
-		if not self.__missingStatementInformation(self.balance_stmts,"Total current assets"): return -1
-		if not self.__missingStatementInformation(self.balance_stmts,"Total current liabilities"): return -1
-
 		for i in range(0, len(self.balance_stmts)):
-			tangable_assets = self.balance_stmts[i]["Total current assets"] - self.balance_stmts[i]["Goodwill and Intangible Assets"]
-			self.valuations[i]["Book value"] = tangable_assets - self.balance_stmts[i]["Total current liabilities"] 
+			goodwill = self.__require(self.balance_stmts[i], "Goodwill and Intangible Assets", "balance sheet")
+			current_assets = self.__require(self.balance_stmts[i], "Total current assets", "balance sheet")
+			current_liabilities = self.__require(self.balance_stmts[i], "Total current liabilities", "balance sheet")
+			self.valuations[i]["Book value"] = current_assets - goodwill - current_liabilities
 
 		return self.valuations
 
 	def BookValuePerShare(self, timeline='annual'):
-		
 		self.__timelineCheck(timeline)
 		self.__createBalanceMetrics(timeline)
 		self.__createValuationMetrics(self.balance_stmts)
 		self.__createProfile()
 
-		# Check statement values exists
-		if not self.__missingStatementInformation(self.valuations,"Book value"):
+		if "Book value" not in self.valuations[0]:
 			self.bookValue(timeline)
 
-		for i in range(0,len(self.balance_stmts)):
-			self.valuations[i]["BVpS"] = self.valuations[i]["Book value"]/self.company_profile["mktCap"] 
+		for i in range(0, len(self.balance_stmts)):
+			self.valuations[i]["BVpS"] = self.valuations[i]["Book value"]/self.company_profile["mktCap"]
 
 		return self.valuations
 
 	def PEG(self, timeline='annual'):
-		'''
-		'''
-		raise Exception("To be developt")
+		raise NotImplementedError("PEG is not implemented (revival spec: unimplemented metrics stay explicit)")
 
-	def priceSalesRatio(self,timeline='annual'):
-		'''
-		price to sales ratio
+	def priceSalesRatio(self, timeline='annual'):
+		# Ticket #38 completes this method on the canonical representation.
+		raise NotImplementedError("priceSalesRatio is not implemented yet (ticket #38)")
 
-		Needs to find Sales number
-		'''
-		# Check pandas dataframe exist
-		'''
-		self.__createValuationMetrics()
-		self.__
+	def enterpriseEBITDA(self, timeline='annual'):
+		raise NotImplementedError("enterpriseEBITDA is not implemented (needs EBITDA first)")
 
-		self.__downloadBalanceStockInformation(self.balance_stmts)
-		'''
-		self.__timelineCheck(timeline)
-
-
-		self.__createFinancialMetrics()
-		self.__createValuationMetrics()
-		self.__createBalanceMetrics(timeline)
-
-		if not self.__missingStatementInformation(self.financial, "revenue-per-share"):
-			self.RevenuePerShare(timeline)
-
-		if not self.__missingStatementInformation(self.balance_stmts, "Close"):
-			self.__downloadBalanceStockInformation(self.balance_stmts)
-
-		PS = []
-
-		for rps, close in zip(self.financial["revenue-per-share"], self.balance_stmts["Close"]):
-			PS.append(close/rps)
-
-		self.valuations["price-per-sale"] = PS
-
-		return self.valuations["price-per-sale"]
-
-
-		#raise Exception("To be developt")
-
-	def enterpriseEBITDA(self,timeline='annual'):
-		'''
-		'''
-		#raise Exception("To be developt")
-
-		# 
-		self.__createValuationMetrics()
-		self.__missingStatementInformation(self.valuations, "EV")
-		self.__missingStatementInformation(self.financial, "EBITDA")
-
-	def ROTS(self,timeline='annual'):
-		'''
-		'''
-		raise Exception("To be developt")
+	def ROTS(self, timeline='annual'):
+		raise NotImplementedError("ROTS is not implemented (revival spec: unimplemented metrics stay explicit)")
 
 	'''
 	### Financials ####
-	self.__createFinancialMetrics()
-	self.financial
 	'''
 	def debtPerCurrentRatio(self, timeline='annual'):
-		self.__timelineCheck(timeline)
-		self.__createFinancialMetrics()
-		self.__createBalanceMetrics(timeline)
+		# Ticket #38 completes this method on the canonical representation.
+		raise NotImplementedError("debtPerCurrentRatio is not implemented yet (ticket #38)")
 
-		if not self.__missingStatementInformation(self.financial,"current-ratio"):
-			self.currentRatio(timeline)
-
-		debt2current = []
-		for debt, current_ratio in zip(self.balance_stmts["totalLiab"],self.financial["current-ratio"]):
-			debt2current.append(debt/current_ratio)
-
-		self.financial["debt-current-ratio"] = debt2current
-		return self.financial["debt-current-ratio"]
-
-	def currentRatio(self,timeline='annual'):
+	def currentRatio(self, timeline='annual'):
 		'''
+		Current ratio: total current assets over total current liabilities,
+		computed from the balance sheet (the screener uses the profile's
+		currentRatio directly; this is the statement-derived form).
 		'''
 		self.__timelineCheck(timeline)
 		self.__createBalanceMetrics(timeline)
 		self.__createFinancialMetrics(self.balance_stmts)
 
-		# Check if assets and liabilities exist
-
-
-		for i in range(0,len(self.balance_stmts)):
-			self.financial[i]["Current-ratio"] = self.balance_stmts[i]["Total current assets"]/self.balance_stmts[i]["Total current liabilities"]
-			#print(self.balance_stmts[i]["Total current assets"], self.balance_stmts[i]["Total current liabilities"])
+		for i in range(0, len(self.balance_stmts)):
+			current_assets = self.__require(self.balance_stmts[i], "Total current assets", "balance sheet")
+			current_liabilities = self.__require(self.balance_stmts[i], "Total current liabilities", "balance sheet")
+			self.financial[i]["Current-ratio"] = current_assets/current_liabilities
 
 		return self.financial
 
-	def RevenuePerShare(self,timeline='annual'):
-		'''
-		Revenue per share or sales per shares: 
-
-		'''
-		self.__timelineCheck(timeline)
-
-		self.__createFinancialMetrics()
-		self.__createIncomeMetrics(timeline)
-		self.__createTradingMetrics()
-		self.__checkpdIndex(self.financial, self.income_stmts.index)
-
-		if not self.__missingStatementInformation(self.trading, "Outstanding shares"):
-			self.outstandingShares()
-
-		revenue_per_share = []
-		for revenue in self.income_stmts["totalRevenue"]:
-			revenue_per_share.append(revenue/self.trading["Outstanding shares"])
-
-		self.financial["revenue-per-share"] = revenue_per_share
-		return self.financial["revenue-per-share"]
+	def RevenuePerShare(self, timeline='annual'):
+		# Ticket #38 completes this method on the canonical representation.
+		raise NotImplementedError("RevenuePerShare is not implemented yet (ticket #38)")
 
 	def EPS(self, timeline='annual'):
-		'''
-		EPS: Earnings per shares 
+		# Ticket #38 completes this method on the canonical representation.
+		raise NotImplementedError("EPS is not implemented yet (ticket #38)")
 
-		link: https://www.fool.com/knowledge-center/how-to-calculate-earnings-per-share-on-a-balance-s.aspx
-		'''
-		self.__timelineCheck(timeline)
+	def EBITDA(self, timeline='annual'):
+		raise NotImplementedError("EBITDA is not implemented (revival spec: unimplemented metrics stay explicit)")
 
-		# Check if the data has being loaded
-		self.__createIncomeMetrics(timeline)
-		self.__createCashMetrics(timeline)
-		self.__createFinancialMetrics()
-		self.__createTradingMetrics()
-		self.__checkpdIndex(self.financial, self.income_stmts.index)
-
-		if not self.__missingStatementInformation(self.trading, "Outstanding shares"):
-			self.outstandingShares()
-
-		# Check statement values exists
-		self.__missingStatementInformation(self.cash_stmts,"dividendsPaid")
-		self.__missingStatementInformation(self.income_stmts,"netIncome")
-
-		EPS = []
-		
-		for net_income, dividends in zip(self.income_stmts["netIncome"], self.cash_stmts["dividendsPaid"]):
-			'''
-			if isnan(dividends):
-				total_earnings = net_income
-			else:
-				total_earnings = net_income#+dividends
-
-			EPS.append(total_earnings/self.trading["Outstanding shares"][0])
-			'''
-			EPS.append(net_income/self.trading["Outstanding shares"][0])
-
-		self.financial["EPS"] = EPS
-
-		return self.financial["EPS"]
-
-	def EBITDA(self,timeline='annual'):
-		'''
-		No clue what this is
-		'''
-		#raise Exception("To be Developt")
-		self.__timelineCheck(timeline)
-
-		self.__createFinancialMetrics()
-		self.__createIncomeMetrics(timeline)
-		self.__createBalanceMetrics(timeline)
-		self.__createCashMetrics(timeline)
-		self.__checkpdIndex(self.financial, self.income_stmts.index)
-		self.__missingStatementInformation(self.balance_stmts,"amortication")
-
-		print(self.income_stmts["ebit"])
-		print(self.income_stmts["netIncome"])
-		print(self.income_stmts["interestExpense"])
-		print(self.cash_stmts["depreciation"])
-
-		for net_income, interest_expenses, depreciation in zip(self.income_stmts["netIncome"],self.income_stmts["interestExpense"], self.cash_stmts["depreciation"]):
-			print(net_income+ interest_expenses+depreciation)
-
-	def dividendCheck_yahoo(self, years=20):
-		'''
-		Todo: 
-			Check the start company date
-		'''
-		raise Exception("Depricated")
-
-		# Get the timeline of dividends the user wants
-		to_date = datetime.datetime.today()
-		start_date = to_date-datetime.timedelta(365*years)
-
-		# Initiate last_year variable
-		last_year = start_date
-
-		# Convert timeline to string 
-		start_date = start_date.strftime("%Y-%m-%d")
-		to_date  = to_date.strftime("%Y-%m-%d")
-		
-		# Access all the dividends
-		if self.dividend_yahoo(from_date=start_date, to_date=to_date) is None:
-			return False
-		
-		# check every year dividend
-		for i, row in self.div.iterrows():
-			div_date = datetime.datetime.strptime(i,"%Y-%m-%d")
-
-			if last_year.year + 1 == div_date.year:
-				last_year = div_date
-				continue
-			elif last_year.year == div_date.year:
-				continue
-			elif last_year.year + 1 > div_date.year:
-				return False
-
-		return True
-	
 	'''
 	### Trading ####
-	self.__createTradingMetrics()
-	self.trading
 	'''
-
 	def outstandingShares(self):
 		'''
-		Outstanding Shares: all the amount the shares for that company 
+		Outstanding shares: all the shares issued for that company
 		'''
-		self.__createTradingMetrics()
-		self.trading["Outstanding shares"] = self.fundamentals.get_num_shares_outstanding()
-		
-		return self.trading["Outstanding shares"]
+		self.__createProfile()
+		return self.__require(self.company_profile, "sharesOutstanding", "profile")
 
 	def marketCap(self):
 		'''
-		get market cap through yahoo,
+		Market cap from the profile
 
-		TODO: Calculate your own 
+		TODO (#38): calculate it from price x outstanding shares instead
 		'''
-		self.__createTradingMetrics()
-		self.trading["market-cap"] = self.fundamentals.get_market_cap()
-		return self.trading["market-cap"]
+		self.__createProfile()
+		return self.__require(self.company_profile, "mktCap", "profile")
 
 	def trailingEPS(self):
 		'''
-		Trailing EPS:
-
-		'''	
-		self.__createIncomeMetrics('quarterly')
-		self.__createTradingMetrics(self.income_stmts)
-		
-		for i in range(0, len(self.trading)-3):
-			self.trading[i]["EPS-TTM"] = 0
-			for j in range(i, i+3):
-				if not self.income_stmts[j]["EPS"]:
-					self.trading[i]["EPS-TTM"] = None
-					break
-				self.trading[i]["EPS-TTM"] += self.income_stmts[j]["EPS"]
-		
-		return self.trading
+		Trailing twelve months earnings per share, from the profile
+		'''
+		self.__createProfile()
+		return self.__require(self.company_profile, "trailingEps", "profile")
 
 	def trailingPE(self):
 		'''
-		trailing Price Earning ratio
+		Trailing price-to-earnings: last close over trailing EPS
 		'''
-		self.__createIncomeMetrics('quarterly')
-		self.__createTradingMetrics(self.income_stmts)
+		if not self.trailingEPS():
+			raise ValueError("%s: no trailing EPS, cannot compute trailing P/E" % self.ticker)
+		return float(self.trade_history["Close"].iloc[-1])/self.trailingEPS()
 
-		if not self.__missingStatementInformation(self.trading, "TTM-EPS"):
-			self.trailingEPS()
-
-		if not self.trading[0]["EPS-TTM"]:
-			return None
-
-		# Get the latest PE-TTM
-		self.trading[0]["PE-TTM"] = dRep.Decimal(self.trade_history["Close"][-1])/self.trading[0]["EPS-TTM"]
-
-		# need to find it for all dates
-
-		return self.trading
-	
 	def bookValuePerShare(self):
 		'''
-		book value: tangable assets minus liabilities
-		Tangable assets define as total assets minus intangable assets
-
-		Assuptions: Current outstanding shares are the same througout the years
-
-		https://www.investopedia.com/terms/b/bookvalue.asp
+		Book value per share: latest quarterly stockholder equity over
+		outstanding shares
 		'''
-		self.__createTradingMetrics()
 		self.__createBalanceMetrics("quarterly")
+		self.__createProfile()
 
-		if not self.__missingStatementInformation(self.trading, "Outstanding shares"):
-			self.outstandingShares()
-
-		self.__missingStatementInformation(self.balance_stmts,"totalStockholderEquity")
-		#self.__missingStatementInformation(self.balance_stmts,"intangibleAssets")
-
-		self.trading["book value per share"] = float(self.balance_stmts["totalStockholderEquity"][0])/float(self.trading["Outstanding shares"])
-		
-		return self.trading["book value per share"]
-
-	def beta(self):
-		'''
-		'''
-		raise Exception("To be Developt")
-
-	def grahamNumber(self, PE_max=15.0, PB_max=1.5):
-		'''
-		I am going to return one number 
-		sum the net income to get a value and use the actual equation
-		'''
-
-		# Check if data has being loaded
-		self.__createTradingMetrics()
-
-		# check if statemnts values exists
-		if not self.__missingStatementInformation(self.trading,"book value per share"):
-			self.bookValuePerShare()
-
-		if not self.__missingStatementInformation(self.trading,"TTM-EPS"):
-			self.trailingEPS()
-
-		graham_number = sqrt(PE_max*PB_max*self.trading["TTM-EPS"]*self.trading["book value per share"])
-		
-		self.trading["Graham-number"] = graham_number
-
-		return self.trading["Graham-number"] 
-
-	def priceGraham(self):
-		# Check if data has being loaded
-		self.__createValuationMetrics()
-
-		if not self.__missingStatementInformation(self.trading,"Graham-number"):
-			self.grahamNumber(timeline)
-
-		self.trading["price-Graham"] = self.trade_history["Close"][-1]/self.trading["Graham-number"]*100
-
-		return self.trading["price-Graham"]
+		shares = self.__require(self.company_profile, "sharesOutstanding", "profile")
+		equity = self.__require(self.balance_stmts[0], "totalStockholderEquity", "balance sheet")
+		return equity/shares
 
 	def pricePerBookValue(self):
 		'''
-		Compare the 
+		Price-to-book: last close over book value per share
 		'''
-		self.__timelineCheck("quarterly")
-		self.__createKeyMetrics("quarterly")
-		self.__createTradingMetrics(self.key_metrics)
+		return float(self.trade_history["Close"].iloc[-1])/self.bookValuePerShare()
 
-		# Get the latest price to book value
-		self.trading[0]["Price-Book value"] = dRep.Decimal(self.trade_history["Close"][-1])/self.key_metrics[0]["Book Value per Share"]
+	def beta(self):
+		raise NotImplementedError("beta is not implemented (revival spec: unimplemented metrics stay explicit)")
 
-		# To get the other dates
+	def grahamNumber(self, PE_max=15.0, PB_max=1.5):
+		'''
+		Graham number from trailing EPS and book value per share
+		'''
+		bvps = self.bookValuePerShare()
+		return sqrt(PE_max*PB_max*self.trailingEPS()*bvps)
 
-		return self.trading
+	def priceGraham(self):
+		'''
+		Percent of the Graham number the current price represents
+		'''
+		return float(self.trade_history["Close"].iloc[-1])/self.grahamNumber()*100
 
 	'''
 	### Dividends ###
 	'''
 	def dividends(self):
-		url = "https://financialmodelingprep.com/api/v3/historical-price-full/stock_dividend/" + self.ticker
-		webRaw = self.__webData(url)
-		if not webRaw:
-			self.div = {}
-			return None
-		div  = webRaw["historical"]
-
-		for d in div:
-			d["date"] = datetime.datetime.strptime(d["date"],"%Y-%m-%d") 
-
-		self.div = div
+		'''
+		Dividend history: one dict per event with its date and amount,
+		most recent first
+		'''
+		series = self.data_source.dividends(self.ticker)
+		self.div = [
+			{"date": date, "amount": float(amount)}
+			for date, amount in series.items()
+		]
+		self.div.sort(key=lambda dividend: dividend["date"], reverse=True)
 		return self.div
 
 	def dividendHist(self, continue_years=10):
-		# Check div exist
+		'''
+		True when the ticker paid a dividend in every one of the last
+		`continue_years` years (counted from its most recent dividend)
+		'''
 		self.__createDividends()
-
 		if not self.div:
 			return False
 
-		current_year = datetime.datetime.now().year
-
-		stop_year = current_year - continue_years
-
-		prev_year = current_year
-
-		for d in self.div:
-			#print(d["date"].year, prev_year)
-			if d["date"].year <= stop_year:
-				break
-			if d["date"].year == prev_year:
-				prev_year = d["date"].year
-				continue 
-			if d["date"].year == prev_year - 1:
-				prev_year = d["date"].year
-				continue 
-			else:
+		years = {dividend["date"].year for dividend in self.div}
+		most_recent = max(years)
+		for back in range(0, continue_years):
+			if most_recent - back not in years:
 				return False
-
 		return True
 
 	'''
-	### Private Functions ###
+	### Private helpers ###
 	'''
-	def __createTTMMetrics(self):
-		try:
-			self.TTM
-		except AttributeError:
-			self.TTM = pd.DataFrame()
-
-	def __createOutstandShMetrics(self):
-		raise Exception("Depricated")
-		try:
-			self.outstanding_shares
-		except AttributeError:
-			self.outstandingShares()
-
 	def __createProfile(self):
-		try:
-			self.company_profile
-		except AttributeError:
+		if not hasattr(self, "company_profile"):
 			self.profile()
 
-	def __createMarketCap(self):
-		raise Exception("Depricated")
-		try:
-			self.market_cap
-		except AttributeError:
-			self.marketCap()
-
 	def __createIncomeMetrics(self, timeline):
-		try:
-			self.income_stmts
-		except AttributeError:
+		if not hasattr(self, "income_stmts"):
 			self.income(timeline)
-			if self.income_stmts == None:
-				raise Exception("DataUnavailable","Data does not exist")
 
 	def __createCashMetrics(self, timeline):
-		try:
-			self.cash_stmts
-		except AttributeError:
+		if not hasattr(self, "cash_stmts"):
 			self.cash(timeline)
-			if self.cash_stmts == None:
-				raise Exception("DataUnavailable","Data does not exist")
 
 	def __createBalanceMetrics(self, timeline):
-		try:
-			self.balance_stmts
-		except AttributeError:
+		if not hasattr(self, "balance_stmts"):
 			self.balance(timeline)
-			if self.balance_stmts == None:
-				raise Exception("DataUnavailable","Data does not exist")
 
-	def __createValuationMetrics(self, statement):
-		try:
-			self.valuations
-		except AttributeError:
-			# if valuation is empty
-			self.valuations = [dict()] #pd.DataFrame()
-			tempIndex = self.__checkpdIndex(self.valuations, statement)
-			if tempIndex[0]: self.valuations = tempIndex[1]
+	def __createValuationMetrics(self, statement=None):
+		if not hasattr(self, "valuations"):
+			self.valuations = self.__metric_rows(statement)
 
-	def __createFinancialMetrics(self, statement):
-		try:
-			self.financial
-		except AttributeError:
-			self.financial = [dict()] #pd.DataFrame()
-			tempIndex = self.__checkpdIndex(self.financial, statement)
-			if tempIndex[0]: self.financial = tempIndex[1]
+	def __createFinancialMetrics(self, statement=None):
+		if not hasattr(self, "financial"):
+			self.financial = self.__metric_rows(statement)
 
-	def __createTradingMetrics(self, statement):
-		try:
-			self.trading
-		except AttributeError:
-			self.trading = [dict()] #pd.DataFrame()
-			tempIndex = self.__checkpdIndex(self.trading, statement)
-			if tempIndex[0]: self.trading = tempIndex[1]
-
-	def __createKeyMetrics(self, timeline):
-		try:
-			self.key_metrics
-		except AttributeError:
-			self.metrics(timeline)
+	def __createTradingMetrics(self, statement=None):
+		if not hasattr(self, "trading"):
+			self.trading = self.__metric_rows(statement)
 
 	def __createDividends(self):
-		try:
-			self.div
-		except AttributeError:
+		if not hasattr(self, "div"):
 			self.dividends()
 
-	def __statements(self, timeline, type_stmts):
-		
-		if "annual" in timeline or "quarterly" in timeline:
-			url = 'https://financialmodelingprep.com/api/v3/financials/'
-			if type_stmts in 'income':
-				url = url + '/income-statement/'+ self.ticker
-				
-			elif type_stmts in 'balance':
-				url = url + '/balance-sheet-statement/'+ self.ticker
-			
-			elif type_stmts in 'cash':
-				url = url + '/cash-flow-statement/'+ self.ticker
-
-			if timeline in 'quarterly':
-				url = url + '?period=quarter'
-
-			temp_stmts = self.__webData(url)
-			
-			stmts = temp_stmts['financials']
-			
-			for s in stmts:
-				for k in s.keys():
-					#print(s[k])
-					if "date" in k:
-						continue
-					if not s[k]:
-						continue
-					s[k] = dRep.Decimal(s[k]) 
-				
-			return stmts
-
-		else:
-			print("The timeline is not define correctly")
-			return None
-
-	def __profile(self, timeline):
-		url = 'https://financialmodelingprep.com/api/v3/company/profile/' + self.ticker
-		if timeline in 'quarterly':
-			url = url + '?period=quarter'
-
-		webRaw = self.__webData(url)
-		company_profile =  webRaw['profile']
-
-		for c in company_profile.keys():
-			if 'beta' in c or 'mktCap' in c or 'volAvg' in c or 'lastDiv' in c or 'price' in c:
-				company_profile[c] = dRep.Decimal(company_profile[c])
-				#	print(c, company_profile[c] )
-		
-		return company_profile 
-
-	def __ratios(self, timeline):
-		url = "https://financialmodelingprep.com/api/v3/financial-ratios/" + self.ticker
-		if timeline in 'quarterly':
-			url = url + '?period=quarter'
-		webRaw = self.__webData(url)
-		comp_ratio = webRaw["ratios"]
-		for r in comp_ratio:
-			for k in r.keys():
-				if k in "date":
-					continue
-				for l in r[k].keys():
-					#print (r[k][l])
-					if not r[k][l]:
-						continue
-					r[k][l] = dRep.Decimal(r[k][l])
-					
-
-		return comp_ratio
-
-	def __metrics(self, timeline):
-		url = "https://financialmodelingprep.com/api/v3/company-key-metrics/" + self.ticker 
-		if timeline in 'quarterly':
-			url +=  '?period=quarter'
-
-		webRaw = self.__webData(url)
-		key_m  = webRaw["metrics"]
-		for r in key_m:
-			for k in r.keys():
-
-				if k in "date":	continue
-				if not r[k]: continue
-				r[k] = dRep.Decimal(r[k])
-				
-		return key_m
-
-	def __raw2pd(self,raw_data):
-		# Get all the list dont repeat
-		key_list = []
-		for sheet in raw_data[self.ticker]:
-			key = list(list(sheet.values())[0].keys())
-
-			tmp_list = list(set(key) - set(key_list))
-			key_list.extend(tmp_list)
-		
-
-		# Split the data for pd
-		date_index = []
-		data_pd = []
-		for sheet in raw_data[self.ticker]:
-			date_temp = list(sheet.keys())[0]
-			
-			date_index.append(date_temp)
-			temp_data = []
-			for tempKey in key_list:
-				try:
-					temp_data.append(sheet[date_temp][tempKey])
-				except KeyError:
-					temp_data.append(None)
-			data_pd.append(temp_data)
-
-		return pd.DataFrame(data=data_pd,
-					 index=date_index,
-					 columns=key_list)
-
-	def __checkpdIndex(self, data_dict, index):
+	def __metric_rows(self, statement):
 		'''
-		Check if the variable contains the date. If not add them
+		One metric row per statement period, keyed by its date (ADR-0004)
 		'''
+		if not statement:
+			return []
+		return [{"date": row["date"]} for row in statement]
 
-		# check if dict is empty
-		if not data_dict[0]:
-			data_dict = []
-			for d in index:
-				data_dict.append({'date':d['date']})
-			'''
-			if data_dict.empty:
-				data_dict["date"] = index
-				data_dict.set_index('date', inplace=True)
-			'''
-
-			return True, data_dict
-		
-		return False, []
-
-	def __missingStatementInformation(self, statement, colmn):
+	def __require(self, container, key, context):
 		'''
-		This is used to check if the information exist already in the pandas data frame
+		Fetch a value or raise a clear error naming what is missing
 		'''
-		#print(statement[0])
-		try:
-			statement[0][colmn]
-			#print("Ok")
+		if key in container and container[key] is not None:
+			return container[key]
+		raise ValueError("%s: %s is missing (no %s data)" % (self.ticker, key, context))
+
+	def __timelineCheck(self, timeline):
+		if timeline not in ("annual", "quarterly"):
+			raise ValueError("%s: timeline '%s' is not 'annual' or 'quarterly'" % (self.ticker, timeline))
+
+		if hasattr(self, "prev_timeline") and self.prev_timeline == timeline:
 			return True
-		except KeyError:
-			#print("False")
-			#statement[0][colmn] = 0
-			return False
 
-	def __downloadBalanceStockInformation(self, Q_sheet):
-		'''
-		Create it to download the day trade of the balance sheet
-		Todo test what is fastest Individual download or full download and the parse it
-		''' 
-		# Download the data
-		day_data = self._statementsTrade(Q_sheet.index)
+		for attribute in ("income_stmts", "balance_stmts", "cash_stmts", "valuations", "financial"):
+			if hasattr(self, attribute):
+				delattr(self, attribute)
 
-		if not isinstance(day_data, pd.DataFrame):
-			return False
+		self.prev_timeline = timeline
+		return False
 
-		# Store it in the balance dataframe
-		for cl in day_data.columns:
-			Q_sheet[cl] = day_data[cl].tolist()
-
-		return True
-
-	def __timelineCheck(self,timeline):
-		try:
-			self.prev_timeline
-		except AttributeError: # Check the correct exception
-			self.prev_timeline = timeline
-
-		if self.prev_timeline == timeline:
-			return True
-		else:
-			try:
-				del self.income_stmts
-			except AttributeError:
-				pass
-			try:
-				del self.balance_stmts
-			except AttributeError:
-				pass
-			try:
-				del self.cash_stmts
-			except AttributeError:
-				pass
-			try:
-				del self.valuations
-			except AttributeError:
-				pass
-			try:
-				del self.financial
-			except AttributeError:
-				pass
-
-			self.prev_timeline = timeline
-
-			return False
-
-	def __getTTMIncome(self):
-		try:
-			self.prev_timeline 
-
-		except AttributeError:
-			self.__createIncomeMetrics('quarterly')
-			return self.income_stmts
-
-		if self.prev_timeline == 'quarterly':
-			self.__createIncomeMetrics("quarterly")
-			return self.income_stmts
-
-		else:
-			return self.__statements('quarterly','income')
-
-	def __webData(self, url):
-		web = requests.get(url)
-		raw = web.json()
-		return raw
 
 class Technical_Analysis(object):
 	def __init__(self, ticker=None, currency='USD', amount='2000', days=1, period=60, exchange='NASD', from_date=None, end_date=None, data_source=None):
@@ -1571,7 +991,7 @@ class stock(Technical_Analysis,Fundamental_Analysis):
 		'''
 
 		Technical_Analysis.__init__(self, ticker, period=period, days=days, exchange=exchange, from_date=from_date, end_date=to_date, data_source=data_source)
-		Fundamental_Analysis.__init__(self, ticker)
+		Fundamental_Analysis.__init__(self, ticker, data_source=data_source)
 
 	def historic_data(self, ticker, period="daily", days=60, from_date=None, to_date=None):
 		'''
