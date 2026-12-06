@@ -69,7 +69,6 @@ Goal is to extract
 '''
 
 # Libraries
-import json
 import datetime
 
 import numpy as np
@@ -85,13 +84,13 @@ from matplotlib.patches 	import Rectangle
 
 # Libraries with different names
 import pandas 					as pd
-import pandas_datareader.data 	as web
 import matplotlib.pyplot 		as plt
 import decimal 					as dRep
 
+# The data-source boundary (ADR-0002): the only network-facing module
+from .data_source import DataSource, YFinanceDataSource
 
-pd.set_option('mode.chained_assignment', None)
-# set two decimal points
+
 dRep.getcontext().prec = 3
 
 
@@ -954,7 +953,7 @@ class Fundamental_Analysis(object):
 		return raw
 
 class Technical_Analysis(object):
-	def __init__(self, ticker=None, currency='USD', amount='2000', days=1, period=60, exchange='NASD', from_date=None, end_date=None):
+	def __init__(self, ticker=None, currency='USD', amount='2000', days=1, period=60, exchange='NASD', from_date=None, end_date=None, data_source=None):
 		self.ticker = ticker
 		self.currency = currency
 		self.amount = amount
@@ -962,13 +961,16 @@ class Technical_Analysis(object):
 		self.days = days
 		self.exchange=exchange
 
+		# The boundary (ADR-0002): inject a fixture source in tests,
+		# default to the live yfinance wrapper.
+		self.data_source = data_source if data_source is not None else YFinanceDataSource()
+
 		if not from_date:
-			self.historic_data(ticker, period=period)
+			self.historic_data(ticker, period=period, days=days)
 		else:
-			self.historic_data(ticker, from_date=from_date, to_date=end_date)
+			self.historic_data(ticker, period=period, from_date=from_date, to_date=end_date)
 
 		#self.date_correction()
-		#print self.trade_history
 		self.trade_history = self.reshape_data()
 	
 	'''
@@ -1559,74 +1561,65 @@ class Technical_Analysis(object):
 			self.plot()
 
 class stock(Technical_Analysis,Fundamental_Analysis):
-	def __init__(self, ticker, period="daily", days=900, exchange='NASD', from_date=None, to_date=None):
+	def __init__(self, ticker, period="daily", days=900, exchange='NASD', from_date=None, to_date=None, data_source=None):
 		'''
 		Days: how many days of data to collect
 		Period: Either daily or weekly. How the candle stick should be
+
+		Data_source: inject a DataSource to bypass the network (tests,
+		checkpoints); defaults to the live yfinance boundary.
 		'''
 
-		Technical_Analysis.__init__(self, ticker, period=period, days=days, exchange=exchange, from_date=from_date, end_date=to_date)
+		Technical_Analysis.__init__(self, ticker, period=period, days=days, exchange=exchange, from_date=from_date, end_date=to_date, data_source=data_source)
 		Fundamental_Analysis.__init__(self, ticker)
 
-	def historic_data(self,ticker, period="daily", days=60, from_date=None, to_date=None):
-		
+	def historic_data(self, ticker, period="daily", days=60, from_date=None, to_date=None):
+		'''
+		Fetch the trade_history through the data-source boundary (ADR-0002).
+
+		The fetch is bounded by the requested range: either an explicit
+		from_date..to_date window or a days-back window ending today.
+		'''
 		if not to_date:
 			to_date = datetime.datetime.today()
 
 		if not from_date:
-			start_date = to_date-datetime.timedelta(days)
+			from_date = to_date - datetime.timedelta(days)
 
-		# Check that start date is before the to date
-		trade_history = web.DataReader(ticker, 'yahoo', from_date, to_date)
+		trade_history = self.data_source.daily_history(ticker, start=from_date, end=to_date)
 
 		if "weekly" in period:
-			data, index, DoW = self._weekly_history(trade_history)
-			trade_history = pd.DataFrame(data = data, 
-				index=index, 
-				columns=["High","Low","Open","Close","Volume","Adj Close"])
-		
+			trade_history = self._weekly_history(trade_history)
+
 		self.trade_history = trade_history.round(2)
 
 	def _weekly_history(self, trade_history):
-		days_to_week = 5 - trade_history.index[0].weekday()
-		temp_data = [[max(trade_history[:days_to_week]["High"]),
-			min(trade_history[:days_to_week]["Low"]),
-			trade_history["Open"][0],
-			trade_history["Close"][days_to_week],
-			sum(trade_history[:days_to_week]["Volume"]),
-			trade_history["Close"][days_to_week]]]
+		'''
+		Aggregate daily candles into weekly candles.
 
-		temp_index = [trade_history.index[0]]
-		temp_day = [trade_history.index[0].weekday()]
+		Weeks are ISO weeks (Mon-Sun), so a week split by a year boundary
+		stays one candle. Each candle is labeled with its week's opening
+		trading day, and leading/trailing partial weeks are their own
+		candles.
+		'''
+		if trade_history.empty:
+			return trade_history
 
-		i = days_to_week + 1
-		startB = i
-		while i < len(trade_history):
-			if trade_history.index[i].weekday() == 4:
-				temp_data.append([max(trade_history[startB:i+1]["High"]),
-					min(trade_history[startB:i+1]["Low"]),
-					trade_history["Open"][startB],
-					trade_history["Close"][i],
-					sum(trade_history[startB:i+1]["Volume"]),
-					trade_history["Close"][i]])
-				temp_index.append(trade_history.index[startB])
-				temp_day.append(trade_history.index[startB].weekday())
-				startB = i +1
+		iso = trade_history.index.isocalendar()
+		weekly_rows = []
+		weekly_index = []
+		for (_year, _week), week in trade_history.groupby([iso["year"], iso["week"]]):
+			weekly_rows.append({
+				"High": week["High"].max(),
+				"Low": week["Low"].min(),
+				"Open": week["Open"].iloc[0],
+				"Close": week["Close"].iloc[-1],
+				"Volume": week["Volume"].sum(),
+				"Adj Close": week["Adj Close"].iloc[-1],
+			})
+			weekly_index.append(week.index[0])
 
-			i += 1
-
-		if startB < len(trade_history):
-			i -= 1
-			temp_data.append([max(trade_history[startB:i+1]["High"]),
-				min(trade_history[startB:i+1]["Low"]),
-				trade_history["Open"][startB],
-				trade_history["Close"][i],
-				sum(trade_history[startB:i+1]["Volume"]),
-				trade_history["Close"][i]])
-			temp_index.append(trade_history.index[startB])
-			#temp_index.append(trade_history.index[startB].weekday())
-		
-		return temp_data, temp_index, temp_day
+		return pd.DataFrame(weekly_rows, index=pd.DatetimeIndex(weekly_index))
 
 	def _statementsTrade(self, Q_dates):
 		'''
@@ -1643,7 +1636,7 @@ class stock(Technical_Analysis,Fundamental_Analysis):
 
 		#t_start = time.time()
 		start_date_load = datetime.datetime.strptime(Q_dates[-1],"%Y-%m-%d")- datetime.timedelta(15)
-		hist = web.DataReader(self.ticker, 'yahoo',start_date_load , Q_dates[0])
+		hist = self.data_source.daily_history(self.ticker, start=start_date_load, end=Q_dates[0])
 		hist = hist.round(2)
 		for qD in Q_dates:
 			try:
@@ -1672,91 +1665,8 @@ class stock(Technical_Analysis,Fundamental_Analysis):
 		#print ("Method 1", t_end-t_start)
 		##############################################################################
 
-		######################### Method 2: Load one by one ##########################
-		# Slower but more robost
-		'''
-		t_start = time.time()
-		for qD in Q_dates:
-			try:
-				Qtrade = Qtrade.append(web.DataReader(self.ticker, 'yahoo', qD, qD))
 
-			except KeyError:
-				# it fail because that day the stock market was close
-				prev_d = datetime.datetime.strptime(qD,"%Y-%m-%d") - datetime.timedelta(1)
-				# check to see that is not a weekend
-				while prev_d.weekday() == 6 or prev_d.weekday() == 5:
-					prev_d = prev_d - datetime.timedelta(1)
-				
-				Qtrade = Qtrade.append(web.DataReader(self.ticker, 'yahoo', prev_d, prev_d))
-		t_end = time.time()
-		print ("Method 2 ", t_end-t_start)
-		'''
-		################################################################################
-		
 		return Qtrade
-		
-	def historic_data_google(self, period=60, days=1, exchange='NASD'):
-		url = 'https://finance.google.com/finance/getprices' + \
-			'?p={days}d&f=d,o,h,l,c,v&q={ticker}&i={period}&x={exchange}'.format(ticker=self.ticker, 
-																					period=self.period, 
-																					days=self.days,
-																					exchange=self.exchange)
-
-		response = requests.get(url)
-		content = response.content.splitlines()
-		print (content) 
-
-		date = []
-		opend = []
-		closed = []
-		highd = []
-		lowd = []
-		volume = []
-
-		t0  = datetime.datetime(1970,1,1)
-
-		#print content
-		for line in content:
-			split = line.split(",")
-			if len(split) == 6:
-				if 'COLUMNS' in split[0]:
-					continue
-
-				if 'a' in split[0]:
-					dt = datetime.timedelta(seconds=int(split[0].replace('a','')))
-					date.append(t0 + dt)
-				else:
-					date.append(t0 + dt + datetime.timedelta(minutes=float(split[0])))
-				opend.append(float(split[4]))
-				closed.append(float(split[1]))
-				highd.append(float(split[2]))
-				lowd.append(float(split[3]))
-				volume.append(int(split[5]))
-	
-		
-		self.trade_history = {"date":date,"open":opend,"close":closed,"high":highd, "low":lowd, "volume":volume}
-		#print (self.trade_history)
-
-	def historic_data_yahoo(self):
-		url = "http://finance.yahoo.com/quote/%s/history?p=%s"%(self.ticker,self.ticker)
-		response = requests.get(url)
-		html = response.content
-		self.trade_history = self.html2data(html)
-		#print (self.trade_history)
-		#self.trade_history = self.reshape_data(temp_data)
-		#self.data_lenght = len(self.historic["date"])
-		#print (self.data_lenght)
-
-	def html2data(self, html):
-		Ibegin = html.find("HistoricalPriceStore") + len("HistoricalPriceStore") + 12
-		Iend = html.find("isPending") - 2
-		try:
-			data = json.loads(html[Ibegin:Iend])
-		except:
-			print ("broken self")
-			raise
-
-		return data
 
 	def dividend_yahoo(self,period=60, from_date=None, to_date=None):
 		raise Exception("Depricated")

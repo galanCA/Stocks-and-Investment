@@ -1,6 +1,6 @@
 # One data-source boundary for all network fetching
 
-Status: accepted — decision from spec #29; implemented by tickets #31 and #32
+Status: accepted — price history implemented in ticket #31 (PR #47); fundamentals, profile and dividends extend it in ticket #32
 
 Every network call passes through a single data-source boundary module.
 Business logic — the stock class, the screener, the portfolio tracker,
