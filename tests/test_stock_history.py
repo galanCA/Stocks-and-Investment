@@ -69,7 +69,7 @@ class TestDailyHistory:
     def test_daily_history_comes_from_the_boundary(self):
         source = FakeDataSource()
         tck = stock("X", days=30, data_source=source)
-        assert source.requests == [("X", source.requests[0][1], source.requests[0][2])]
+        assert len(source.requests) == 1
         assert source.requests[0][0] == "X"
         pd.testing.assert_frame_equal(tck.trade_history, source.daily)
 
@@ -129,6 +129,21 @@ class TestWeeklyHistory:
         assert second["Open"] == 15
         assert second["Close"] == 20
         assert second["Volume"] == 1100
+
+    def test_explicit_from_to_with_weekly_period(self):
+        source = FakeDataSource(TWO_WEEKS_DAILY)
+        tck = stock(
+            "X",
+            period="weekly",
+            from_date=datetime.datetime(2024, 1, 1),
+            to_date=datetime.datetime(2024, 1, 31),
+            data_source=source,
+        )
+        assert list(tck.trade_history.index) == [
+            pd.Timestamp("2024-01-01"),
+            pd.Timestamp("2024-01-08"),
+        ]
+        assert tck.trade_history["Close"].iloc[-1] == 20
 
     def test_first_partial_week_is_its_own_candle(self):
         # Trading starts Wednesday: Jan 1-2 missing, Jan 3-5 present.

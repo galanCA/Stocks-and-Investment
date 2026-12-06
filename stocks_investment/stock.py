@@ -968,7 +968,7 @@ class Technical_Analysis(object):
 		if not from_date:
 			self.historic_data(ticker, period=period, days=days)
 		else:
-			self.historic_data(ticker, from_date=from_date, to_date=end_date)
+			self.historic_data(ticker, period=period, from_date=from_date, to_date=end_date)
 
 		#self.date_correction()
 		self.trade_history = self.reshape_data()
@@ -1665,26 +1665,6 @@ class stock(Technical_Analysis,Fundamental_Analysis):
 		#print ("Method 1", t_end-t_start)
 		##############################################################################
 
-		######################### Method 2: Load one by one ##########################
-		# Slower but more robost
-		'''
-		t_start = time.time()
-		for qD in Q_dates:
-			try:
-				Qtrade = Qtrade.append(web.DataReader(self.ticker, 'yahoo', qD, qD))
-
-			except KeyError:
-				# it fail because that day the stock market was close
-				prev_d = datetime.datetime.strptime(qD,"%Y-%m-%d") - datetime.timedelta(1)
-				# check to see that is not a weekend
-				while prev_d.weekday() == 6 or prev_d.weekday() == 5:
-					prev_d = prev_d - datetime.timedelta(1)
-				
-				Qtrade = Qtrade.append(web.DataReader(self.ticker, 'yahoo', prev_d, prev_d))
-		t_end = time.time()
-		print ("Method 2 ", t_end-t_start)
-		'''
-		################################################################################
 
 		return Qtrade
 
