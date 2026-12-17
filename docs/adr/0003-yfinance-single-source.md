@@ -21,3 +21,15 @@ fundamental data with one dependency.
 
 The cryptocurrency class is outside this decision until it gets its own
 ticket; its cryptocompare source is untouched by the revival.
+
+## Consequences (learned landing it, ticket #32)
+
+- Yahoo serves only ~4 dense statement years per ticker, with a sparse
+  tail; the boundary drops all-empty periods, and consumers see the
+  available history. The screener's "10-year" stability and growth
+  criteria therefore operate over the years the provider gives (~4).
+- Yahoo's income statements carry no EPS rows: the boundary derives EPS
+  per period as diluted net income available to common stockholders
+  over current outstanding shares. Share-count changes across years are
+  accepted as screening noise; the screener treats EPS-bearing years as
+  the available history.
