@@ -1,82 +1,188 @@
-This project has a class to download stocks from the internet 
+# Stocks and Investment
 
-and a main code to see total returns from your investments, specially for apps that dont have it already incorporated, such as stash
+A personal finance toolkit in one importable Python package,
+`stocks_investment/`. The revival's active workflows:
 
-a initialization file that contains all your stocks should be use in the format
+- **Screener** (`value_investment_lookup.py`) — a Run evaluates a ticker
+  against the defensive-investor criteria (price ceiling, current ratio,
+  trailing P/E, price-to-book, enterprise size, earnings stability,
+  earnings growth, and dividend continuity when enabled), printing one
+  `[ Ok ]/[Fail]/[Error]` verdict per criterion with the actual value.
+  A ticker that passes every enabled criterion becomes a Candidate, and
+  each Run appends one dated run block to the Research sheet — a Google
+  Sheet that accumulates run blocks as the durable research record, an
+  append-only log nothing else touches (ADR-0009).
+- **Portfolio tracker** (`Investment_value.py`) — reads the Book (the
+  chronological record of purchases and sales, kept in its own
+  spreadsheet tab) and reports total investment value against Principal
+  (the cumulative net money put in) plus the monthly ROI.
+- **The stock class** (`stock.py`) — daily and weekly trade_history
+  through the data source, technical indicators (SMA, EMA, MACD, RSI,
+  Bollinger, the Impulse System), and fundamentals: statements, profile,
+  dividends, and the derived-metrics family (enterprise value, Graham
+  number, the ratios).
+- **Tradebill** (`Tradebill_Library.py`) — the wsbMomentum momentum
+  checklist for a ticker: weekly and daily Impulse System coloring,
+  value-zone position, weekly MACD-histogram divergence; returns the
+  score with a per-component breakdown.
 
-ticker:amount_invested:average_price
+Target platform: Python 3.12+.
 
-# Install 
-To install all the requirements needed to run all the scripts run 
+## Install
 
+Two dependency tiers:
+
+```sh
+# everything: analysis core + Google Sheets libraries + pytest
 pip install -r requirements.txt
 
-To install only the requirements needed for the stock class run the function below
+# analysis core only: stock class, Screener, indicators, tradebill
 pip install -r requirements_stock_class.txt
+```
 
-This project will be done in 5 phases
+The core tier carries matplotlib, numpy, pandas, yfinance, requests, and
+lxml (the S&P 500 listing scrape parses HTML). Only the full tier
+carries the `google-api-python-client`/`google-auth` pair the Sheets
+calls use and pytest. A virtualenv keeps it all off the system Python.
 
-Current phase 3
+## Credentials and configuration
 
+Everything personal lives in one gitignored `key=value` file, the
+default name `email_passwd.init` at the repository root (the name is
+legacy; both entry points read it by default). Blank lines and `#`
+comments are skipped, and each line is split on the first `=`:
 
-TODO:
-Derived or extract 
-Goal is to extract 
-	Valuations measures
-		Market Cap 					- Done
-		Enterprise Value 			
-		Trailing P/E
-		Foward P/E
-		PEG Ratio
-		Price/Sales 
-		Price/Book
-		Enterprise Value/Revenue
-		Enterprise Value/EBITDA
-		ROTS
-		Book Value 					- Done
+```
+# the research sheet the Screener writes (ADR-0009)
+sheet=<spreadsheet id>
+sheet_tab=<tab name>
 
-	Financials
-		Profit Margin
-		Operating Margin
-		Return on Assets
-		Return on Equity
-		Revenue
-		Revenue Per share
-		Quaterly Revenue Growth
-		Gross Profit
-		EBITDA
-		Net Income Avi to Common
-		Dilute EPS
-		Quaterly Earnings Growth
-		Total Cash
-		Total Cash Per Share
-		Total Debt
-		Total Debt/Equity
-		Current Ratio
-		Book Value per share
-		Operating Cash Flow
-		Levered Free Cash Flow
-		EPS - Done
+# the Book the portfolio tracker reads
+book_sheet=<spreadsheet id>
+book_tab=<tab name>
 
-	Trading informations
-		Beta
-		50-Day Moving Average
-		200 DayMoving Average
-		Avg Vol (3Month)
-		Shares Outstanding
-		Float
-		% Held by Insiders
-		% Held by institutions
-		Shares Shorts
-		Short Ratio
-		Short% of Float
-		Shares Shorts (Prior Month)
+# the Google service-account JSON, kept outside the repo
+google_service_account=/absolute/path/service-account.json
+```
 
+- A **spreadsheet id** is the long token in the sheet's URL:
+  `https://docs.google.com/spreadsheets/d/<spreadsheet id>/edit`. A
+  **tab name** is the named sheet along the bottom of the workbook.
+- `google_service_account=` may be omitted when the
+  `GOOGLE_APPLICATION_CREDENTIALS` environment variable points at the
+  JSON — both are honored, the config key first, the env var second.
+- The research sheet and the Book are two different spreadsheets.
 
-Dependencies:
+One-time human setup for the service account:
 
-lxml
-requests
-pandas
-pandas.datareader
-matplotlib
+1. In the [Google Cloud console](https://console.cloud.google.com/),
+   create (or pick) a project and enable the **Google Sheets API**.
+2. Create a service account, then generate and download a JSON key for
+   it. The JSON is created by you, the maintainer, and is **never
+   committed** — the repo never ships credentials. Keep it outside the
+   checkout (the `.gitignore` covers the config file, not stray JSON).
+3. Share the research sheet and the Book workbooks with the service
+   account's email address (the `<something>@<project>.iam.gserviceaccount.com`
+   from the JSON — it behaves like any other Google account), granting
+   edit access: the screener appends run blocks, the tracker reads.
+4. Put the two ids, the two tabs, and the JSON path into the config
+   file as shown above.
+
+The screener's write contract (ADR-0009): every Run appends one dated
+block — a `Run <date>` header row, the column headers, then one row per
+Candidate with its close, book value per share, percent to book value,
+and criterion values. Existing rows are never modified, so the sheet
+stays queryable history.
+
+The Book's tab layout (its first row is the header): **Date, Ticker,
+Transaction, Amount, Share Price** — dates as `mm/dd/yyyy`, amounts as
+`$123.45` sheet text, and Transaction a Purchase or a Sale. A Sale
+converts back to shares at the execution day's close.
+
+`email_msg.py` still defines the historical email keys
+(`to_email=`, `from_email=`, `pwd_email=`, `title=`) for its config
+reader, but the email summary feature was dropped in the revival
+(issue #37); the module is kept only for that key-value format.
+
+## Run
+
+From the repository root:
+
+```sh
+# the Screener: watchlist mode
+python -m stocks_investment.value_investment_lookup
+```
+
+Screens the watchlist (the default list in `main()` is currently
+`["AAPL", "TSLA"]`; there is no CLI flag — import and call
+`main(ticker_list=[...])` for a different one, or edit the default),
+prints the per-criterion verdicts, and when the research sheet is
+configured appends the dated run block. Unconfigured, it still screens
+and prints, reporting `Research sheet not configured; skipping the
+write`. Screening fetches live data through the yfinance boundary
+(ADR-0003) and needs the core tier installed.
+
+```sh
+# the portfolio tracker
+python -m stocks_investment.Investment_value
+```
+
+Reads the Book tab, pulls each Book ticker's trade_history, and plots
+total investment value against Principal plus the monthly ROI
+(matplotlib windows open on screen). Skips with a clear message when
+the Book is not configured or empty. Live data and the Google Sheets
+library (full tier) are both needed.
+
+Everything library-shaped is used the same way: build a
+`stock("TICKER")` and work from `trade_history` and the metric methods.
+`Algotrading.py` is a scratch demo entry; `investing.py` carries the
+compound-value math.
+
+## Tests
+
+```sh
+pytest
+```
+
+from the repository root (`pytest.ini` wires the package path, so the
+bare invocation works). The suite is offline by mandate (ADR-0006): no
+network — tests inject fixture data through the data-source boundary
+instead of calling live APIs. Full suite today: 207 tests.
+
+## How it works
+
+One seam holds the package together (ADR-0002): **every network call
+passes through `stocks_investment/data_source.py` — the only
+network-facing module.** The stock class, the Screener, the portfolio
+tracker, and the tradebill consume data through that boundary and never
+fetch directly. Production wraps yfinance (ADR-0003 — free, no API key,
+and the old pandas-datareader/Financial-Modeling-Prep/scraper sources
+are dead); tests inject fixture-backed sources, which is what makes the
+offline suite possible. The Google Sheets API has the same shape in
+miniature: only `sheets.py` talks to it, transport injectable
+(ADR-0009).
+
+The durable decisions live in `docs/adr/` — including ADR-0002 (the
+boundary), ADR-0003 (the Yahoo realities: ~4 dense statement years
+per ticker, EPS derived from net income over shares, row-name drift
+normalized in one place), ADR-0004 (the list-of-dicts canonical shape),
+ADR-0009 (the append-only run blocks), and ADR-0010 (checkpoint and
+resume for full-market scans). Per-PR change records live in
+`docs/pr-*.md`. Read the ADRs before "fixing" anything that looks odd —
+it is probably deliberate.
+
+## Universe scans
+
+Screening beyond a watchlist — the NASDAQ listing, other exchanges, the
+S&P 500, the full market — lands with ticket #35: hours-long scans over
+thousands of tickers, checkpointed and resumable per ADR-0010, pacing
+per-ticker fetches politely against provider throttling. This section
+is a placeholder; it will document the scan mode once it lands.
+
+## The revival
+
+The codebase was dormant from 2021 and is being revived under the
+revival spec in [GitHub issue #29](https://github.com/galanCA/Stocks-and-Investment/issues/29);
+the ticket sequence and live state live in the issue tracker. Durable
+decisions are the ADRs in `docs/adr/`, and each PR's record is in
+`docs/pr-*.md` — between them they replace any roadmap kept here.
