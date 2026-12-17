@@ -8,6 +8,7 @@ All tests are offline through fixture boundaries and injected sleeps.
 """
 
 import datetime
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -155,6 +156,27 @@ class TestCheckpointResume:
 
         with pytest.raises(ValueError, match="Scan options differ"):
             run_scan("watchlist", data_source=source, min_earnings_growth=5, **options)
+
+    def test_failed_checkpoint_replacement_preserves_last_verdict(self, tmp_path, monkeypatch):
+        original_replace = Path.replace
+        writes = 0
+
+        def fail_third_write(path, target):
+            nonlocal writes
+            writes += 1
+            if writes == 3:
+                raise OSError("cannot replace checkpoint")
+            return original_replace(path, target)
+
+        options = dict(tickers=UNIVERSE[:2], sleeper=no_sleep, checkpoint_path=tmp_path / "run.json")
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "replace", fail_third_write)
+            with pytest.raises(OSError, match="cannot replace checkpoint"):
+                run_scan("watchlist", data_source=FakeUniverseSource(), **options)
+
+        source = FakeUniverseSource(passing=())
+        assert run_scan("watchlist", data_source=source, **options) == ["TEST1"]
+        assert source.fetched == ["TEST2"]
 
     def test_resume_batches_only_remaining_symbols_and_reuses_the_saved_listing(self, tmp_path, monkeypatch):
         class InterruptedSource(FakeUniverseSource):

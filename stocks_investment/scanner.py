@@ -183,9 +183,11 @@ def main(argv=None):
     parser.add_argument("--tickers", nargs="+", help="the watchlist universe's tickers")
     parser.add_argument("--checkpoint", help="path for a new Run or an existing Run to resume")
     parser.add_argument("--highprice", type=float, default=10000)
-    parser.add_argument("--max-pe", "--min-pe", type=float, default=26.5, dest="min_price_earnings")
+    parser.add_argument("--max-pe", "--min-pe", type=float, default=26.5,
+                        dest="min_price_earnings", metavar="PE")
     parser.add_argument("--max-pb", type=float, default=1.0, dest="max_price_book_value")
-    parser.add_argument("--min-ratio", "--max-ratio", type=float, default=2.0, dest="max_current_ratio")
+    parser.add_argument("--min-ratio", "--max-ratio", type=float, default=2.0,
+                        dest="max_current_ratio", metavar="RATIO")
     parser.add_argument("--min-revenue", type=float, default=500000, dest="min_total_revenue")
     parser.add_argument("--min-earnings", type=float, default=0, dest="min_earnings_stability")
     parser.add_argument("--earnings-years", type=int, default=10, dest="years_earnings_stability")
