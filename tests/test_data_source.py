@@ -83,3 +83,23 @@ class TestStatementRows:
         )
         rows = YFinanceDataSource._statement_rows(frame, {"Total Revenue": "Revenue"})
         assert [row["date"] for row in rows] == ["2023-12-31"]
+
+    def test_goodwill_renames_both_map_to_the_canonical_key(self):
+        # Yahoo has served the goodwill line under two spellings; each
+        # provider release uses one, so each spelling must normalize to
+        # the same canonical key (issue #54).
+        old_spelling = pd.DataFrame(
+            {pd.Timestamp("2023-12-31"): {"Goodwill And Intangible Assets": 10.0}}
+        )
+        new_spelling = pd.DataFrame(
+            {pd.Timestamp("2022-12-31"): {"Goodwill And Other Intangible Assets": 11.0}}
+        )
+        rows_old = YFinanceDataSource._statement_rows(
+            old_spelling, YFinanceDataSource.BALANCE_KEY_MAP
+        )
+        rows_new = YFinanceDataSource._statement_rows(
+            new_spelling, YFinanceDataSource.BALANCE_KEY_MAP
+        )
+        assert rows_old[0]["Goodwill and Intangible Assets"] == 10.0
+        assert rows_new[0]["Goodwill and Intangible Assets"] == 11.0
+

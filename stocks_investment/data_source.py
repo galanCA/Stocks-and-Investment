@@ -100,6 +100,7 @@ class YFinanceDataSource(DataSource):
         "Total Debt": "Total debt",
         "Cash And Cash Equivalents": "Cash and cash equivalents",
         "Goodwill And Intangible Assets": "Goodwill and Intangible Assets",
+        "Goodwill And Other Intangible Assets": "Goodwill and Intangible Assets",
         "Total Liabilities Net Minority Interest": "totalLiab",
     }
 
