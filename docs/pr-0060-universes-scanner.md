@@ -12,8 +12,8 @@ Watchlist, NASDAQ, other-listed, S&P 500, or full
 
 The scanner retries provider failures with backoff and leaves a ticker
 pending if the failures persist. The checkpoint is updated atomically
-and locked while in use. If the response to a Sheets append is lost,
-the scanner looks for its Run ID before attempting another append.
+and locked while in use. The Sheets append reserves the Run ID in the
+same atomic update as the dated block, allowing safe retries.
 See ADR-0009 and ADR-0010.
 
 ## Evidence

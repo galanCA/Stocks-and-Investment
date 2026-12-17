@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
 from uuid import uuid4
@@ -19,6 +20,11 @@ from .value_investment_lookup import screen_candidate
 UNIVERSES = ("watchlist", "nasdaq", "other", "sp500", "full")
 BASE_PAUSE = 0.5
 RETRY_DELAYS = (2, 4, 8)
+NON_COMMON_SECURITY = re.compile(
+    r"\b(?:preferred (?:stock|shares|securities|units)|"
+    r"(?:warrants?|rights?|units?|notes?|debentures?)(?:$|,|\s+(?:to|each|consisting)\b))",
+    re.IGNORECASE,
+)
 
 
 class ScanPaused(RuntimeError):
@@ -74,6 +80,7 @@ def _exchange_tickers(rows, symbol_key):
     return [
         row[symbol_key] for row in rows
         if row.get("ETF") == "N" and row.get("Test Issue") != "Y"
+        and not NON_COMMON_SECURITY.search(row.get("Security Name", "").strip().rsplit(" - ", 1)[-1])
     ]
 
 
@@ -82,12 +89,12 @@ def _resolve_universe(universe, tickers, source):
         return tickers
     if universe == "sp500":
         return [row["Symbol"] for row in source.sp500_tickers()]
-    symbols = []
+    listed_tickers = []
     if universe in ("nasdaq", "full"):
-        symbols.extend(_exchange_tickers(source.nasdaq_tickers(), "Symbol"))
+        listed_tickers.extend(_exchange_tickers(source.nasdaq_tickers(), "Symbol"))
     if universe in ("other", "full"):
-        symbols.extend(_exchange_tickers(source.other_tickers(), "NASDAQ Symbol"))
-    return symbols
+        listed_tickers.extend(_exchange_tickers(source.other_tickers(), "NASDAQ Symbol"))
+    return listed_tickers
 
 
 def _default_checkpoint_path(options):
@@ -117,19 +124,12 @@ def _export(checkpoint, client, candidates):
     if state.get("exported"):
         return
 
-    # Save the destination before sending. If the server committed an
-    # append whose response was lost, the dated header identifies it.
-    if "sheet" in state:
-        marker = [f"Run {state['date']}", "Run ID: " + state["run_id"]]
-        already_appended = any(row[:2] == marker for row in client.get_values())
-    else:
+    # Pin the destination before sending so a retry uses the same tab and ID.
+    if "sheet" not in state:
         state["sheet"] = destination
         checkpoint.save()
-        already_appended = False
-
-    if not already_appended:
-        write_run_block(client, candidates, run_date=state["date"], run_id=state["run_id"])
-        print("Run block appended to the research sheet")
+    write_run_block(client, candidates, run_date=state["date"], run_id=state["run_id"])
+    print("Run block saved to the research sheet")
     state["exported"] = True
     checkpoint.save()
 
@@ -154,24 +154,24 @@ def run_scan(universe, tickers=None, data_source=None, sleeper=time.sleep,
         checkpoint = Checkpoint.open(
             path, options, lambda: _resolve_universe(universe, watchlist, listing_source)
         )
-        symbols = checkpoint.state["tickers"]
-        print(f"Run {checkpoint.state['date']} over {universe}: {len(symbols)} tickers (checkpoint: {path})")
-        remaining = [ticker for ticker in symbols if ticker not in checkpoint.results]
+        run_tickers = checkpoint.state["tickers"]
+        print(f"Run {checkpoint.state['date']} over {universe}: {len(run_tickers)} tickers (checkpoint: {path})")
+        remaining = [ticker for ticker in run_tickers if ticker not in checkpoint.results]
         source = data_source if data_source is not None else BatchedPriceDataSource(tickers=remaining)
-        for position, ticker in enumerate(symbols, start=1):
+        for position, ticker in enumerate(run_tickers, start=1):
             if ticker in checkpoint.results:
                 continue
             candidate = _screen_with_backoff(ticker, source, criteria, sleeper, path)
             checkpoint.results[ticker] = candidate
             checkpoint.save()
             verdict = "candidate" if candidate is not None else "rejected"
-            print(f"{position}/{len(symbols)} {ticker}: {verdict}")
+            print(f"{position}/{len(run_tickers)} {ticker}: {verdict}")
             sleeper(BASE_PAUSE)
 
-        candidates = [checkpoint.results[ticker] for ticker in symbols
+        candidates = [checkpoint.results[ticker] for ticker in run_tickers
                       if checkpoint.results[ticker] is not None]
         passed = [candidate["ticker"] for candidate in candidates]
-        print(f"Candidates: {len(passed)} of {len(symbols)} — {passed}")
+        print(f"Candidates: {len(passed)} of {len(run_tickers)} — {passed}")
         if sheets_client is not None:
             _export(checkpoint, sheets_client, candidates)
         return passed

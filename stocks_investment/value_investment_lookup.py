@@ -63,7 +63,7 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 def _screen_stock(TMK, highprice=10000, max_current_ratio=2,
 	min_price_earnings=26.5, max_price_book_value=1, min_total_revenue=500000,
 	min_earnings_stability=0, years_earnings_stability=10, min_earnings_growth=26,
-	dividends_on=True):
+	dividends_on=True, summarize=False):
 	if TMK.trade_history.empty:
 		print("\t[Error] Price: no history")
 		return False
@@ -76,8 +76,13 @@ def _screen_stock(TMK, highprice=10000, max_current_ratio=2,
 	print ("\t[ Ok ] Price")
 
 	####################### Current ratio ##############################
+	if summarize:
+		# A failed request is different from a profile without the field.
+		profile = TMK.profile()
 	try:
-		current_ratio = TMK.profile()["currentRatio"]
+		if not summarize:
+			profile = TMK.profile()
+		current_ratio = profile["currentRatio"]
 	except (ValueError, KeyError):
 		print("\t[Error] Current Ratio")
 		return False
@@ -104,8 +109,9 @@ def _screen_stock(TMK, highprice=10000, max_current_ratio=2,
 
 	########################## Price to book ###########################
 	try:
-		price_book = TMK.pricePerBookValue()
-	except ValueError as error:
+		book_value = TMK.bookValuePerShare()
+		price_book = price / book_value
+	except (ValueError, ZeroDivisionError) as error:
 		print("\t[Error] Price book value: %s" % error)
 		return False
 	if price_book < max_price_book_value and price_book >= 0:
@@ -172,6 +178,9 @@ def _screen_stock(TMK, highprice=10000, max_current_ratio=2,
 			return False
 
 	############################# End ####################################
+	if summarize:
+		return _candidate_values(TMK.ticker, price, book_value,
+			price_earnings, current_ratio, revenue, eps_growth)
 	return True
 
 
@@ -189,9 +198,7 @@ def valueStocks(ticker, data_source=None):
 def screen_candidate(ticker, data_source, **criteria):
 	"""Screen once and summarize a passing ticker from the same data."""
 	security = stock(ticker, data_source=data_source)
-	if _screen_stock(security, **criteria):
-		return _candidate_summary(security)
-	return None
+	return _screen_stock(security, summarize=True, **criteria) or None
 
 
 def _candidate_summary(TMK):
@@ -207,17 +214,22 @@ def _candidate_summary(TMK):
 		row["EPS"] for row in TMK.income() if row.get("EPS") is not None
 	]
 	profile = _safe(lambda: TMK.company_profile if hasattr(TMK, "company_profile") else TMK.profile())
+	return _candidate_values(TMK.ticker, close, bvps, _safe(TMK.trailingPE),
+		(profile or {}).get("currentRatio"), _safe(lambda: TMK.income()[0]["Revenue"]),
+		_eps_growth_percent(eps_years))
 
+
+def _candidate_values(ticker, close, bvps, pe, current_ratio, revenue, eps_growth):
 	return {
-		"ticker": TMK.ticker,
+		"ticker": ticker,
 		"close": close,
 		"book_value_per_share": bvps,
 		"percent_to_book": None if (close is None or not close or bvps is None)
 			else 100*(bvps - close)/close,
-		"trailing_pe": _safe(TMK.trailingPE),
-		"current_ratio": (profile or {}).get("currentRatio"),
-		"revenue": _safe(lambda: TMK.income()[0]["Revenue"]),
-		"eps_growth_percent": _eps_growth_percent(eps_years),
+		"trailing_pe": pe,
+		"current_ratio": current_ratio,
+		"revenue": revenue,
+		"eps_growth_percent": eps_growth,
 	}
 
 

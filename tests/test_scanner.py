@@ -17,7 +17,7 @@ from stocks_investment.data_source import (
     DataSource,
 )
 from stocks_investment.scanner import ScanPaused, run_scan
-from stocks_investment.sheets import SheetsClient
+from stocks_investment.sheets import SheetsClient, SheetsTransport
 from test_sheets import FakeSheetsTransport
 
 
@@ -42,10 +42,13 @@ class FakeUniverseSource(DataSource):
     def nasdaq_tickers(self):
         return [{"Symbol": "TEST1", "ETF": "N"}, {"Symbol": "TEST2", "ETF": "Y"},
                 {"Symbol": "TEST3", "ETF": "N"},
-                {"Symbol": "TEST0", "ETF": "N", "Test Issue": "Y"}]
+                {"Symbol": "TEST0", "ETF": "N", "Test Issue": "Y"},
+                {"Symbol": "TESTW", "ETF": "N", "Security Name": "Issuer - Warrants"}]
 
     def other_tickers(self):
-        return [{"NASDAQ Symbol": "TEST4", "ETF": "N"}]
+        return [{"NASDAQ Symbol": "TEST4", "ETF": "N"},
+                {"NASDAQ Symbol": "TEST-D", "ETF": "N",
+                 "Security Name": "Issuer 7% Series D Preferred Stock"}]
 
     def sp500_tickers(self):
         return [{"Symbol": "TEST5"}, {"Symbol": "TEST6"}]
@@ -178,7 +181,7 @@ class TestCheckpointResume:
         assert run_scan("full", **options) == ["TEST1", "TEST3"]
 
     def test_export_recovers_a_committed_append_with_a_lost_response(self, tmp_path):
-        class LostResponse:
+        class LostResponse(SheetsTransport):
             rows = []
             appends = 0
 
@@ -216,7 +219,7 @@ class TestCheckpointResume:
         source = FakeUniverseSource(passing=())
         assert run_scan("watchlist", data_source=source, sheets_client=client, **options) == ["TEST1"]
         assert source.fetched == []
-        [(operation, spreadsheet, tab, rows)] = transport.calls
+        [(operation, spreadsheet, tab, rows)] = [call for call in transport.calls if call[0] == "append"]
         assert (operation, spreadsheet, tab) == ("append", "sheet-id", "Research")
         assert rows[2][:2] == ["TEST1", 10.0]
 
@@ -260,7 +263,7 @@ class TestPacingAndErrors:
         class ThrottledSource(FakeUniverseSource):
             def profile(self, ticker):
                 if ticker == "TEST2":
-                    raise RuntimeError("throttled")
+                    raise ValueError("throttled")
                 return super().profile(ticker)
 
         options = dict(tickers=UNIVERSE[:2], sleeper=sleeps.append, checkpoint_path=tmp_path / "run.json")
