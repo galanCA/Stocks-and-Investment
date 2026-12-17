@@ -11,45 +11,13 @@ week's opening trading day — and history is rounded to two decimals.
 
 import datetime
 
-import numpy as np
 import pandas as pd
 import pytest
 
 from stocks_investment.data_source import DataSource
 from stocks_investment.stock import stock
 
-
-class FakeDataSource(DataSource):
-    """Fixture boundary: records requests, returns canned daily data."""
-
-    def __init__(self, daily=None):
-        self.requests = []
-        self.daily = daily if daily is not None else make_daily(
-            ["2024-01-01", "2024-01-02"],
-            opens=[10, 11],
-            highs=[12, 13],
-            lows=[9, 10],
-            closes=[11, 12],
-            volumes=[100, 110],
-        )
-
-    def daily_history(self, ticker, start=None, end=None):
-        self.requests.append((ticker, start, end))
-        return self.daily.copy()
-
-
-def make_daily(dates, opens, highs, lows, closes, volumes, adj_closes=None):
-    return pd.DataFrame(
-        {
-            "Open": opens,
-            "High": highs,
-            "Low": lows,
-            "Close": closes,
-            "Adj Close": adj_closes if adj_closes is not None else closes,
-            "Volume": volumes,
-        },
-        index=pd.DatetimeIndex(dates),
-    )
+from fakes import FakeDataSource, make_daily
 
 
 TWO_WEEKS_DAILY = make_daily(
