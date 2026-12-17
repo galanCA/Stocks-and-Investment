@@ -2,6 +2,7 @@
 # Install with: pip install -r requirements_stock_class.txt
 # Note: nothing imports lxml directly, but pandas.read_html (the S&P 500
 # ticker-list scrape) needs it as its parsing engine.
+filelock>=3.13
 lxml>=5.1
 matplotlib>=3.8
 numpy>=1.26

@@ -20,3 +20,10 @@ are never modified.
 The sheet identity — spreadsheet ID and tab name — comes from the
 gitignored config file; nothing personal or credential-like lives in
 code.
+
+The checkpointed scanner adds a stable Run ID next to the date. It
+binds the checkpoint to the configured destination before appending.
+After an interrupted append it looks up the ID on that tab before
+retrying, because a lost response does not tell the scanner whether
+Google accepted the write. Keep the original checkpoint to resume.
+An empty completed Run still appends its date and column headers.

@@ -226,7 +226,7 @@ class SheetsClient:
 		return self.transport.append(self.spreadsheet_id, self.tab, rows)
 
 
-def build_run_block(run_date, candidates):
+def build_run_block(run_date, candidates, run_id=None):
 	"""The exact rows of one run block (see GLOSSARY) — a pure function.
 
 	Given the run date and the Candidates in run order, returns the
@@ -238,11 +238,13 @@ def build_run_block(run_date, candidates):
 	"""
 	header = RUN_HEADER_FORMAT.format(date=_run_date_text(run_date))
 	block = [[header], list(CANDIDATE_COLUMNS)]
+	if run_id is not None:
+		block[0].append("Run ID: " + run_id)
 	block.extend(_candidate_row(candidate) for candidate in candidates)
 	return block
 
 
-def write_run_block(client, candidates, run_date=None):
+def write_run_block(client, candidates, run_date=None, run_id=None):
 	"""Append the run block for one screening run to the research sheet.
 
 	Builds the block (:func:`build_run_block`) and appends it through
@@ -252,7 +254,7 @@ def write_run_block(client, candidates, run_date=None):
 	"""
 	if run_date is None:
 		run_date = datetime.date.today()
-	return client.append_rows(build_run_block(run_date, candidates))
+	return client.append_rows(build_run_block(run_date, candidates, run_id=run_id))
 
 
 def _candidate_row(candidate):
