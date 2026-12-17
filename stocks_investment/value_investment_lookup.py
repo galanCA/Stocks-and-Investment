@@ -1,171 +1,144 @@
-from .stock import stock, getNASDAQTickerList, getSP500TickerList, getOtherTickerList
-from decimal import *
-from .email_msg import emailMessage, email_information
+'''Value investing lookup: the Screener and its entry point.
+
+The screener runs one ticker through the defensive-investor criteria,
+printing one [ Ok ]/[Fail]/[Error] verdict per criterion with the
+actual value found, and returning True only when every enabled
+criterion passes. Data arrives through the data-source boundary
+(ADR-0002): production uses yfinance, tests inject fixtures.
+
+Ticket #35 restores the ticker-universe modes; ticket #36 lands the
+research-sheet writes (ADR-0009's append-only run blocks).
+'''
+
+from .stock import stock
 
 
-def defensive_investor_portafolio(ticker, highprice=10000, 
-	max_current_ratio=2, 
-	min_price_earnings=26.5,#22.5 
-	max_price_book_value=1, 
-	min_total_revenue = 500000, 
+def defensive_investor_portafolio(ticker, highprice=10000,
+	max_current_ratio=2,
+	min_price_earnings=26.5,
+	max_price_book_value=1,
+	min_total_revenue = 500000,
 	min_earnings_stability=0,
 	years_earnings_stability = 10,
 	min_earnings_growth=26,
-	dividends_on = True ):
-
-	
+	dividends_on = True,
+	data_source=None):
+	'''
+	The Screener (see GLOSSARY): one ticker through the defensive-
+	investor criteria, one verdict per criterion, True only when every
+	enabled criterion passes.
+	'''
 	try:
-		TMK = stock(ticker)
-	except:
+		TMK = stock(ticker, data_source=data_source)
+	except Exception:
 		print("Error with ticker")
 		return False
 
-	
 	####################### Price #####################################
-	if (highprice < TMK.trade_history["Close"][-1]):
-		print ("\t[Fail] Price")
+	price = float(TMK.trade_history["Close"].iloc[-1])
+	if (highprice < price):
+		print ("\t[Fail] Price: %0.2f" % price)
 		return False
-	else:
-		print ("\t[ Ok ] Price")
+	print ("\t[ Ok ] Price")
 
-	####################### Liabilities vs assets #################
-	'''
-	Current Liabilities or the ratio between assets over liabilities be greater than 2
-	'''
+	####################### Current ratio ##############################
 	try:
-		#TMK.currentRatio('quarterly')
-		TMK.ratios('quarterly')
-	except Exception as insta:
-		print("\t[Erro] Current Ratio")
+		current_ratio = TMK.profile()["currentRatio"]
+	except (ValueError, KeyError):
+		print("\t[Error] Current Ratio")
 		return False
-
-	if TMK.company_ratio[0]["liquidityMeasurementRatios"]["currentRatio"] and TMK.company_ratio[0]["liquidityMeasurementRatios"]["currentRatio"] > max_current_ratio:
+	if current_ratio and current_ratio > max_current_ratio:
 		print("\t[ Ok ] Current ratio")
 	else:
-		print("\t[Fail] Current ratio: ", TMK.company_ratio[0]["liquidityMeasurementRatios"]["currentRatio"])
+		print("\t[Fail] Current ratio: %s" % current_ratio)
 		return False
 
-	
-	########################### Price to earning ratio ############################
+	########################### Trailing P/E ############################
 	'''
-	Price to Earnings is su
+	Price to earnings over the trailing EPS
 	'''
-	
 	try:
-		if not TMK.trailingPE():
-			print("\t[Error] Missing EPS")
-			return False
-	except Exception as insta:
-		print("\t[Error] Trailing PE")
+		price_earnings = TMK.trailingPE()
+	except ValueError as error:
+		print("\t[Error] Trailing PE: %s" % error)
 		return False
-		
-	if TMK.trading[0]["PE-TTM"] < min_price_earnings:
+	if price_earnings < min_price_earnings:
 		print("\t[ Ok ] Price earnings")
 	else:
-		print("\t[Fail] Price earnings: ", TMK.trading[0]["PE-TTM"])
+		print("\t[Fail] Price earnings: %0.2f" % price_earnings)
 		return False
 
-	########################## Price to assets ########################
+	########################## Price to book ###########################
 	try:
-		TMK.pricePerBookValue()
-	except Exception as insta:
+		price_book = TMK.pricePerBookValue()
+	except ValueError as error:
+		print("\t[Error] Price book value: %s" % error)
 		return False
-	
-	if TMK.trading[0]["Price-Book value"] < max_price_book_value and TMK.trading[0]["Price-Book value"] >= 0:
+	if price_book < max_price_book_value and price_book >= 0:
 		print("\t[ Ok ] Price book value")
 	else:
-		print("\t[Fail] Price book value: ", TMK.trading[0]["Price-Book value"])
+		print("\t[Fail] Price book value: %0.2f" % price_book)
 		return False
 
-	
-
-	####################### Enterprise Size ######################
+	####################### Enterprise size ############################
 	'''
-	Maker sure the enterprise has more than certain amount of sales a year
+	The enterprise must sell at least `min_total_revenue` a year
 	'''
 	try:
-		TMK.income()
-	except Exception as insta:
+		revenue = TMK.income()[0]["Revenue"]
+	except (ValueError, KeyError) as error:
+		print("\t[Error] Sales/Enterprise Size: %s" % error)
 		return False
-
-	if TMK.income_stmts[0]["Revenue"] > min_total_revenue:
+	if revenue > min_total_revenue:
 		print("\t[ Ok ] Sales/Enterprise Size")
 	else:
-		print("\t[Fail] Sales/Enterprise Size: ", TMK.income_stmts[0]["Revenue"])
+		print("\t[Fail] Sales/Enterprise Size: %s" % revenue)
 		return False
 
-	
-
-	########################## Earnings stability over 10 years ##################
+	################ Earnings stability (available history) ############
 	'''
-	10 Years of Profits will make sure the enterprise is a sound enterprise
+	No unprofitable year among the most recent `years_earnings_stability`
+	years the statements carry. Yahoo provides ~4 dense years (ADR-0003);
+	the check is honest about the history it has.
 	'''
-	
-	try:
-		TMK.income()
-	except Exception as insta:
+	eps_years = [row["EPS"] for row in TMK.income() if row.get("EPS") is not None]
+	if not eps_years:
+		print("\t[Error] Earnings per share Stability: no EPS history")
 		return False
-
-	if len(TMK.income_stmts) < years_earnings_stability:
-		years_earnings_stability = len(TMK.income_stmts)
-
-	for i in range(0,years_earnings_stability):
-		if TMK.income_stmts[i]["EPS"] and TMK.income_stmts[i]["EPS"] < min_earnings_stability:
-			print("\t[Fail] Earnings per share Stability")
-			return False
-
+	stability_window = eps_years[:min(years_earnings_stability, len(eps_years))]
+	if any(eps < min_earnings_stability for eps in stability_window):
+		print("\t[Fail] Earnings per share Stability")
+		return False
 	print("\t[ Ok ] Earnings per share Stability")
-	
-	
 
-	####################### Earnings growth and profitablity ######################
+	################ Earnings growth (available history) ################
 	'''
-	Make sure the enterprise growth with at least inflation 3% - uses (1 + 0.03)^Years
-
-	idealy get the 3 year average at the beginning and the end to prevent dips for a 10 year
-
-	This case will be 2 year average of 4 years
-
-	Curretly uses 12 for 
-
+	Early-period vs late-period EPS: the available years split in half,
+	each side averaged. Adapted from the 10-year first-3/last-3 shape
+	because Yahoo carries ~4 dense years (ADR-0003).
 	'''
-
-	try:
-		#print(TMK.income_stmts[0]["EPS"],TMK.income_stmts[1]["EPS"],TMK.income_stmts[2]["EPS"])	
-		eps_avg_beginning = (TMK.income_stmts[0]["EPS"] + TMK.income_stmts[1]["EPS"] + TMK.income_stmts[2]["EPS"])
-		
-		if len(TMK.income_stmts) <= 10:
-			eps_avg_end = 0
-			for i in range(1,4):
-				if not TMK.income_stmts[-i]["EPS"]:
-					return False
-				eps_avg_end += TMK.income_stmts[-i]["EPS"]
-			
-		else:
-			eps_avg_end = (TMK.income_stmts[8]["EPS"] + TMK.income_stmts[9]["EPS"] + TMK.income_stmts[10]["EPS"])
-	except TypeError:
+	if len(eps_years) < 2:
+		print("\t[Fail] Earnings per share Growth: not enough EPS history")
 		return False
-
-	except IndexError:
+	# statements arrive most-recent-first: walk them chronologically
+	eps_chronological = list(reversed(eps_years))
+	half = max(1, len(eps_chronological)//2)
+	eps_avg_beginning = sum(eps_chronological[:half])/half
+	eps_avg_end = sum(eps_chronological[-half:])/half
+	if eps_avg_beginning <= 0:
+		print("\t[Fail] Earnings per share Growth")
 		return False
-
-
-	#for eps in TMK.income_stmts:
-	#	print(eps["EPS"])
-
 	eps_growth = 100*((eps_avg_end - eps_avg_beginning)/eps_avg_beginning)
 	if eps_growth > min_earnings_growth:
 		print("\t[ Ok ] Earnings per share Growth")
 	else:
-		print("\t[Fail] Earnings per share Growth: ", eps_growth)
+		print("\t[Fail] Earnings per share Growth: %0.1f%%" % eps_growth)
 		return False
 
-
-	###################### Dividends more than 20 years ###########################
+	###################### Dividends more than 20 years ##################
 	'''
-	Pay dividends
+	An unbroken dividend history over the last two decades when enabled
 	'''
-
 	if dividends_on:
 		if TMK.dividendHist(20):
 			print("\t[ Ok ] Dividends")
@@ -176,170 +149,35 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 	############################# End ####################################
 	return True
 
+
 def valueStocks(ticker, sheetClass, cellnumber):
 	'''
-	Check When to buy when to sell. 
-		Find the risk-rewards
-		Check how managment is doing
+	The per-candidate research summary and its research-sheet write —
+	lands with ticket #36 (the in-repo Sheets wrapper; ADR-0009's
+	append-only run blocks)
 	'''
-	TMK = stock(ticker)	
+	raise NotImplementedError("valueStocks lands with ticket #36 (Sheets wrapper + run-block writes)")
 
-
-	###################### Current price to book ratio #################
-	TMK.bookValuePerShare()
-	TMK.pricePerBookValue()
-
-
-	print ("Current Price: ", TMK.trade_history["Close"][-1])
-	print ("Book value: %0.2f" %(TMK.trading["book value per share"][0]))
-	
-	print ("Price - book value: %0.2f " %(TMK.trading["price-book value"][0]))
-	#print ("Sell at: %0.2f" % (TMK.trading["book value per share"][0]*2))
-
-	print ("Percent return: %0.2f%%" %(100*(TMK.trading["book value per share"][0]-TMK.trade_history["Close"][-1])/TMK.trade_history["Close"][-1]) )
-
-
-	msg = "%s: \nCurrent Price:\t\t%0.2f\nBook value:\t\t%0.2f\nPercentage to BV:\t%0.2f\n\n"%(ticker, TMK.trade_history["Close"][-1], TMK.trading["book value per share"][0], float(TMK.trading["book value per share"][0]-TMK.trade_history["Close"][-1])/TMK.trade_history["Close"][-1])
-
-	sheetClass.append(range_name="Example!A" + str(cellnumber), item=str(ticker))
-	sheetClass.append(range_name="Example!C" + str(cellnumber), item="%0.2f" %TMK.trading["book value per share"][0])
-	sheetClass.append(range_name="Example!H" + str(cellnumber), item="%0.2f" %TMK.trade_history["Close"][-1])
-
-	return msg
 
 def main():
-	to_email, from_email, pwd_email, title, sheet_link = email_information('email_passwd.init')
+	'''
+	Watchlist mode: screen a hand-picked ticker list end to end and
+	print the candidates. Ticket #35 restores the universe modes;
+	ticket #36 appends candidates to the research sheet.
+	'''
+	ticker_list = ["AAPL", "TSLA"]
 
-	# TODO(#36): replace with the in-repo sheets wrapper
-	from google_sheet_class import Gsheet
+	passTestStock = []
+	for ticker in ticker_list:
+		print(ticker)
+		worthy = defensive_investor_portafolio(ticker, dividends_on=True)
 
-	watchlist = Gsheet(sheet_link)
-
-	tickerSwitcher = "Full"
-	#tickerSwitcher = "Other"
-	#tickerSwitcher = "NASDAQ"
-	tickerSwitcher = "ticker list"
-	#tickerSwitcher = "S&P500"
-
-	if tickerSwitcher == "ticker list":
-		print ("Specific Ticker")
-		ticker_list = ["AAPL","TSLA"]
-
-		passTestStock = []
-		for ticker in ticker_list:
-			print(ticker)	
-			worthy = defensive_investor_portafolio(ticker,dividends_on=True)
-			
-			print(ticker,": ", worthy,"\n")
-			if worthy:
-				passTestStock.append(ticker)
-
-	elif tickerSwitcher == "S&P500":
-		print("S&P 500 list")
-		SP500_ticker = getSP500TickerList()
-		passTestStock = []
-
-		for index, ticker in SP500_ticker.iterrows():
-			print(ticker["Symbol"])
-			try:
-				worthy = defensive_investor_portafolio(ticker["Symbol"],dividends_on=False)
-				print(ticker["Symbol"],": ", worthy)
-				if worthy:
-					passTestStock.append(ticker["Symbol"])
-
-			except KeyError:
-				pass
-
-		print("Stock to look into: ", passTestStock)
-
-	elif tickerSwitcher == "NASDAQ":
-		print ("NASDAQ List")
-		ticker_nasdaq = getNASDAQTickerList()
-		passTestStock = []
-		nasdaq_length = len(ticker_nasdaq)
-		print (nasdaq_length)
-		for index, ticker in ticker_nasdaq.iterrows():
-			if "N" in ticker["ETF"]: 
-				print("%s - %0.2f%%" % (ticker["Symbol"], float(index)/float(nasdaq_length)*100))
-				try:
-					worthy = defensive_investor_portafolio(ticker["Symbol"],dividends_on=False)
-				except KeyError:
-					continue
-				print(ticker["Symbol"],": ", worthy)
-				print("\n")
-				if worthy:
-					passTestStock.append(ticker["Symbol"])
-
-	elif tickerSwitcher == "Other":
-		print ("Other List")
-		passTestStock = []
-		ticker_other = getOtherTickerList()
-		other_length = len(ticker_other)
-
-		for index, ticker in ticker_other.iterrows():
-			if "N" in ticker["ETF"]:
-				print("%s - %0.2f%%" % (ticker["NASDAQ Symbol"], float(index)/float(other_length)*100))
-				try:
-					worthy = defensive_investor_portafolio(ticker["NASDAQ Symbol"], dividends_on=False)
-				except KeyError:
-					continue
-				print(ticker["NASDAQ Symbol"],": ", worthy)
-				print("\n")
-				if worthy:
-					passTestStock.append(ticker["NASDAQ Symbol"])
-
-	elif tickerSwitcher == "Full":
-		print("Full")
-		passTestStock = []
-		ticker_nasdaq = getNASDAQTickerList()
-		ticker_other = getOtherTickerList()
-		nasdaq_length = len(ticker_nasdaq)
-		other_length = len(ticker_other)
-		print("total tickers", nasdaq_length+other_length)
-
-		for index, ticker in ticker_nasdaq.iterrows():
-			if "N" in ticker["ETF"]: 
-				print("%s - %0.3f%%" % (ticker["Symbol"], float(index)/float(nasdaq_length+other_length)*100))
-				try:
-					worthy = defensive_investor_portafolio(ticker["Symbol"],dividends_on=False)
-				except KeyError:
-					continue
-				print(ticker["Symbol"],": ", worthy)
-				print("\n")
-				if worthy:
-					passTestStock.append(ticker["Symbol"])
-
-		for index, ticker in ticker_other.iterrows():
-			if "N" in ticker["ETF"]:
-				print("%s - %0.3f%%" % (ticker["NASDAQ Symbol"], float(index+nasdaq_length)/float(nasdaq_length+other_length)*100))
-				try:
-					worthy = defensive_investor_portafolio(ticker["NASDAQ Symbol"], dividends_on=False)
-				except KeyError:
-					continue
-				
-				print(ticker["NASDAQ Symbol"],": ", worthy)
-				print("\n")
-				if worthy:
-					passTestStock.append(ticker["NASDAQ Symbol"])
+		print(ticker, ": ", worthy, "\n")
+		if worthy:
+			passTestStock.append(ticker)
 
 	print("Stock to look into: ", passTestStock)
 
-	print("Stock that pass the test")
-	email_msg = ""
-	cellnumber = 2
-	for ticker in passTestStock:
-		print (ticker)
-		email_msg = email_msg + valueStocks(ticker,watchlist, cellnumber)
-		print(" ")
-		cellnumber = cellnumber + 1
-
-	print("email content: ")
-	print(email_msg)
-
-	#emailMessage(to_email, from_email, pwd_email, title, email_msg)
 
 if __name__ == '__main__':
 	main()
-	#testSheet()
-
-
