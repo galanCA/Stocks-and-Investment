@@ -132,6 +132,7 @@ class YFinanceDataSource(DataSource):
         api = yfinance.Ticker(ticker)
         frame = self._statement_frame(api, timeline, "income_stmt", "quarterly_income_stmt")
         rows = self._statement_rows(frame, self.INCOME_KEY_MAP)
+        rows = self._revenue_fallback(rows)
         shares = api.info.get("sharesOutstanding")
         return self._derive_eps(rows, shares)
 
@@ -161,6 +162,18 @@ class YFinanceDataSource(DataSource):
         return getattr(
             api, annual_name if timeline == "annual" else quarterly_name
         )
+
+    @staticmethod
+    def _revenue_fallback(rows):
+        """Yahoo serves revenue under drifting row names — 'Total
+        Revenue' on some days, 'Operating Revenue' on others. Normalize
+        the canonical 'Revenue' from whichever synonym is populated."""
+        for row in rows:
+            if row.get("Revenue") is None:
+                operating = row.get("Operating Revenue")
+                if operating is not None:
+                    row["Revenue"] = operating
+        return rows
 
     @staticmethod
     def _derive_eps(rows, shares):
