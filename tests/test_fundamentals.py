@@ -8,8 +8,6 @@ shares, market cap — compute on that shape. Unimplemented metrics raise
 clean errors; missing data raises clear errors, never sentinel values.
 """
 
-import datetime
-
 import pandas as pd
 import pytest
 
@@ -60,12 +58,27 @@ BALANCE_ANNUAL = [
 ]
 
 PROFILE = {
-    "mktCap": 240_000_000_000.0,
+    "marketCap": 240_000_000_000.0,
     "sharesOutstanding": 4_310_000_000.0,
     "currentRatio": 1.2,
     "trailingEps": 2.35,
     "priceToBook": 9.0,
 }
+
+INCOME_QUARTERLY = [
+    {
+        "date": "2026-09-30",
+        "Revenue": 12_000_000_000.0,
+        "EPS": 0.78,
+        "netIncome": 3_300_000_000.0,
+    },
+    {
+        "date": "2026-06-30",
+        "Revenue": 11_500_000_000.0,
+        "EPS": 0.74,
+        "netIncome": 3_100_000_000.0,
+    },
+]
 
 PRICE_HISTORY = pd.DataFrame(
     {
@@ -108,6 +121,8 @@ class FakeFundamentalsSource(DataSource):
 
     def income_statements(self, ticker, timeline="annual"):
         self.calls.append(("income", timeline))
+        if timeline == "quarterly":
+            return [dict(row) for row in INCOME_QUARTERLY]
         return [dict(row) for row in self.income_data]
 
     def balance_statements(self, ticker, timeline="annual"):
@@ -148,7 +163,7 @@ class TestStatementLoading:
     def test_profile_loads_normalized_fields(self):
         tck = make_stock(FakeFundamentalsSource())
         profile = tck.profile()
-        assert profile["mktCap"] == 240_000_000_000.0
+        assert profile["marketCap"] == 240_000_000_000.0
         assert profile["sharesOutstanding"] == 4_310_000_000.0
         assert profile["currentRatio"] == 1.2
 
@@ -160,6 +175,25 @@ class TestStatementLoading:
         assert source.calls.count(("income", "annual")) == 1
         tck.income("quarterly")
         assert source.calls.count(("income", "quarterly")) == 1
+
+    def test_quarterly_income_rows_load(self):
+        tck = make_stock(FakeFundamentalsSource())
+        rows = tck.income("quarterly")
+        assert rows[0]["date"] == "2026-09-30"
+        assert rows[0]["EPS"] == 0.78
+        assert rows[1]["date"] == "2026-06-30"
+
+    def test_empty_statements_raise_and_do_not_poison_the_cache(self):
+        class EmptyIncomeSource(FakeFundamentalsSource):
+            def income_statements(self, ticker, timeline="annual"):
+                return []
+
+        tck = make_stock(EmptyIncomeSource())
+        with pytest.raises(ValueError, match="income statements"):
+            tck.income("annual")
+        # the failed fetch must not cache: it raises again, not returns []
+        with pytest.raises(ValueError, match="income statements"):
+            tck.income("annual")
 
     def test_invalid_timeline_raises(self):
         tck = make_stock(FakeFundamentalsSource())
@@ -208,10 +242,17 @@ class TestDividends:
         tck = make_stock(source)
         assert tck.dividendHist(20) is False
 
+    def test_suspended_payer_fails_continuity(self):
+        # Paid 2004-2023, then stopped: the most recent dividend is too
+        # old, so a suspension cannot hide inside old history.
+        source = FakeFundamentalsSource(dividends=dividend_series(range(2004, 2024)))
+        tck = make_stock(source)
+        assert tck.dividendHist(20) is False
+
 
 class TestUnimplementedMetrics:
     @pytest.mark.parametrize(
-        "method", ["fowardPE", "PEG", "ROTS", "EBITDA", "beta"]
+        "method", ["forwardPE", "PEG", "ROTS", "EBITDA", "beta"]
     )
     def test_stubs_raise_not_implemented(self, method):
         tck = make_stock(FakeFundamentalsSource())

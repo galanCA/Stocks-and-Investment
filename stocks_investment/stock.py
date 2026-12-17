@@ -44,6 +44,8 @@ class Fundamental_Analysis(object):
 		self.ticker = ticker
 		if data_source is not None:
 			self.data_source = data_source
+		elif not hasattr(self, "data_source"):
+			self.data_source = YFinanceDataSource()
 
 	'''
 	################# Statements and profile ####################
@@ -59,27 +61,30 @@ class Fundamental_Analysis(object):
 		self.__timelineCheck(timeline)
 		if hasattr(self, "balance_stmts"):
 			return self.balance_stmts
-		self.balance_stmts = self.data_source.balance_statements(self.ticker, timeline=timeline)
-		if len(self.balance_stmts) == 0:
+		rows = self.data_source.balance_statements(self.ticker, timeline=timeline)
+		if len(rows) == 0:
 			raise ValueError("%s: no balance sheet statements available" % self.ticker)
+		self.balance_stmts = rows
 		return self.balance_stmts
 
 	def income(self, timeline='annual'):
 		self.__timelineCheck(timeline)
 		if hasattr(self, "income_stmts"):
 			return self.income_stmts
-		self.income_stmts = self.data_source.income_statements(self.ticker, timeline=timeline)
-		if len(self.income_stmts) == 0:
+		rows = self.data_source.income_statements(self.ticker, timeline=timeline)
+		if len(rows) == 0:
 			raise ValueError("%s: no income statements available" % self.ticker)
+		self.income_stmts = rows
 		return self.income_stmts
 
 	def cash(self, timeline='annual'):
 		self.__timelineCheck(timeline)
 		if hasattr(self, "cash_stmts"):
 			return self.cash_stmts
-		self.cash_stmts = self.data_source.cash_statements(self.ticker, timeline=timeline)
-		if len(self.cash_stmts) == 0:
+		rows = self.data_source.cash_statements(self.ticker, timeline=timeline)
+		if len(rows) == 0:
 			raise ValueError("%s: no cash flow statements available" % self.ticker)
+		self.cash_stmts = rows
 		return self.cash_stmts
 
 	'''
@@ -99,29 +104,34 @@ class Fundamental_Analysis(object):
 		for i in range(0, len(self.valuations)):
 			debt = self.__require(self.balance_stmts[i], "Total debt", "balance sheet")
 			cash = self.__require(self.balance_stmts[i], "Cash and cash equivalents", "balance sheet")
-			self.valuations[i]["EV"] = self.company_profile['mktCap'] + debt - cash
+			self.valuations[i]["EV"] = self.company_profile['marketCap'] + debt - cash
 
 		return self.valuations
 
 	def EVperRevenue(self, timeline='annual'):
 		'''
-		Enterprise Value per revenue
+		Enterprise Value per revenue, aligned across statements by period
+		date (statements can differ in which periods they carry)
 		'''
 		self.__timelineCheck(timeline)
 		self.__createIncomeMetrics(timeline)
-		self.__createValuationMetrics(self.income_stmts)
+		self.__createBalanceMetrics(timeline)
 
-		if len(self.valuations) == 0 or "EV" not in self.valuations[0]:
+		if not hasattr(self, "valuations") or "EV" not in self.valuations[0]:
 			self.enterpriseValue(timeline)
 
-		for i in range(0, len(self.income_stmts)):
-			revenue = self.__require(self.income_stmts[i], "Revenue", "income statement")
-			self.valuations[i]["ev_revenue"] = self.valuations[i]["EV"]/revenue
+		income_by_date = {row["date"]: row for row in self.income_stmts}
+		for row in self.valuations:
+			income_row = income_by_date.get(row["date"])
+			if income_row is None:
+				continue
+			revenue = self.__require(income_row, "Revenue", "income statement")
+			row["ev_revenue"] = row["EV"]/revenue
 
 		return self.valuations
 
-	def fowardPE(self, timeline='annual'):
-		raise NotImplementedError("fowardPE is not implemented (revival spec: unimplemented metrics stay explicit)")
+	def forwardPE(self, timeline='annual'):
+		raise NotImplementedError("forwardPE is not implemented (revival spec: unimplemented metrics stay explicit)")
 
 	def bookValue(self, timeline='annual'):
 		'''
@@ -153,8 +163,9 @@ class Fundamental_Analysis(object):
 		if "Book value" not in self.valuations[0]:
 			self.bookValue(timeline)
 
+		shares = self.__require(self.company_profile, "sharesOutstanding", "profile")
 		for i in range(0, len(self.balance_stmts)):
-			self.valuations[i]["BVpS"] = self.valuations[i]["Book value"]/self.company_profile["mktCap"]
+			self.valuations[i]["BVpS"] = self.valuations[i]["Book value"]/shares
 
 		return self.valuations
 
@@ -223,7 +234,7 @@ class Fundamental_Analysis(object):
 		TODO (#38): calculate it from price x outstanding shares instead
 		'''
 		self.__createProfile()
-		return self.__require(self.company_profile, "mktCap", "profile")
+		return self.__require(self.company_profile, "marketCap", "profile")
 
 	def trailingEPS(self):
 		'''
@@ -236,9 +247,10 @@ class Fundamental_Analysis(object):
 		'''
 		Trailing price-to-earnings: last close over trailing EPS
 		'''
-		if not self.trailingEPS():
+		eps = self.trailingEPS()
+		if not eps:
 			raise ValueError("%s: no trailing EPS, cannot compute trailing P/E" % self.ticker)
-		return float(self.trade_history["Close"].iloc[-1])/self.trailingEPS()
+		return float(self.trade_history["Close"].iloc[-1])/eps
 
 	def bookValuePerShare(self):
 		'''
@@ -293,7 +305,9 @@ class Fundamental_Analysis(object):
 	def dividendHist(self, continue_years=10):
 		'''
 		True when the ticker paid a dividend in every one of the last
-		`continue_years` years (counted from its most recent dividend)
+		`continue_years` years, counted from its most recent dividend —
+		which must itself be recent: a payer that stopped paying more than
+		a year ago fails, so a suspension cannot hide inside old history.
 		'''
 		self.__createDividends()
 		if not self.div:
@@ -301,6 +315,8 @@ class Fundamental_Analysis(object):
 
 		years = {dividend["date"].year for dividend in self.div}
 		most_recent = max(years)
+		if most_recent < datetime.datetime.now().year - 1:
+			return False
 		for back in range(0, continue_years):
 			if most_recent - back not in years:
 				return False
@@ -317,10 +333,6 @@ class Fundamental_Analysis(object):
 		if not hasattr(self, "income_stmts"):
 			self.income(timeline)
 
-	def __createCashMetrics(self, timeline):
-		if not hasattr(self, "cash_stmts"):
-			self.cash(timeline)
-
 	def __createBalanceMetrics(self, timeline):
 		if not hasattr(self, "balance_stmts"):
 			self.balance(timeline)
@@ -332,10 +344,6 @@ class Fundamental_Analysis(object):
 	def __createFinancialMetrics(self, statement=None):
 		if not hasattr(self, "financial"):
 			self.financial = self.__metric_rows(statement)
-
-	def __createTradingMetrics(self, statement=None):
-		if not hasattr(self, "trading"):
-			self.trading = self.__metric_rows(statement)
 
 	def __createDividends(self):
 		if not hasattr(self, "div"):

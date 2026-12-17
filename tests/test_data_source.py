@@ -5,6 +5,7 @@ smoke checks, never by pytest (ADR-0006); the derivation logic here is
 pure and pinned exactly.
 """
 
+import pandas as pd
 import pytest
 
 from stocks_investment.data_source import YFinanceDataSource
@@ -44,8 +45,6 @@ class TestEPSDerivation:
 
 class TestStatementRows:
     def test_normalizes_keys_and_none_for_missing(self):
-        import pandas as pd
-
         frame = pd.DataFrame(
             {
                 pd.Timestamp("2023-12-31"): {"Total Revenue": 45.0, "EBIT": None},
@@ -60,8 +59,6 @@ class TestStatementRows:
         assert YFinanceDataSource._statement_rows(None, {}) == []
 
     def test_all_empty_periods_are_dropped(self):
-        import pandas as pd
-
         frame = pd.DataFrame(
             {
                 pd.Timestamp("2023-12-31"): {"Total Revenue": 45.0, "EBIT": None},

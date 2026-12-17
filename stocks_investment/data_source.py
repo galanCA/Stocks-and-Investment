@@ -64,7 +64,7 @@ class DataSource:
     def profile(self, ticker):
         """Return the ticker's profile as a flat dict.
 
-        Canonical keys: 'mktCap', 'sharesOutstanding', 'currentRatio',
+        Canonical keys: 'marketCap', 'sharesOutstanding', 'currentRatio',
         'trailingEps', 'trailingPE', 'priceToBook'.
         """
         raise NotImplementedError
@@ -78,7 +78,12 @@ class DataSource:
 
 
 class YFinanceDataSource(DataSource):
-    """The default boundary implementation, backed by yfinance."""
+    """The default boundary implementation, backed by yfinance.
+
+    Known statement line items are mapped to the project's canonical
+    keys; unmapped provider line items pass through under their provider
+    names, so consumers must treat unknown keys as optional.
+    """
 
     INCOME_KEY_MAP = {
         "Total Revenue": "Revenue",
@@ -103,14 +108,14 @@ class YFinanceDataSource(DataSource):
         "Cash Dividends Paid": "dividendsPaid",
     }
 
-    PROFILE_KEY_MAP = {
-        "marketCap": "mktCap",
-        "sharesOutstanding": "sharesOutstanding",
-        "currentRatio": "currentRatio",
-        "trailingEps": "trailingEps",
-        "trailingPE": "trailingPE",
-        "priceToBook": "priceToBook",
-    }
+    PROFILE_KEYS = (
+        "marketCap",
+        "sharesOutstanding",
+        "currentRatio",
+        "trailingEps",
+        "trailingPE",
+        "priceToBook",
+    )
 
     def daily_history(self, ticker, start=None, end=None):
         raw = yfinance.Ticker(ticker).history(
@@ -125,32 +130,37 @@ class YFinanceDataSource(DataSource):
 
     def income_statements(self, ticker, timeline="annual"):
         api = yfinance.Ticker(ticker)
-        frame = api.income_stmt if timeline == "annual" else api.quarterly_income_stmt
+        frame = self._statement_frame(api, timeline, "income_stmt", "quarterly_income_stmt")
         rows = self._statement_rows(frame, self.INCOME_KEY_MAP)
         shares = api.info.get("sharesOutstanding")
         return self._derive_eps(rows, shares)
 
     def balance_statements(self, ticker, timeline="annual"):
         api = yfinance.Ticker(ticker)
-        frame = api.balance_sheet if timeline == "annual" else api.quarterly_balance_sheet
+        frame = self._statement_frame(api, timeline, "balance_sheet", "quarterly_balance_sheet")
         return self._statement_rows(frame, self.BALANCE_KEY_MAP)
 
     def cash_statements(self, ticker, timeline="annual"):
         api = yfinance.Ticker(ticker)
-        frame = api.cashflow if timeline == "annual" else api.quarterly_cashflow
+        frame = self._statement_frame(api, timeline, "cashflow", "quarterly_cashflow")
         return self._statement_rows(frame, self.CASH_KEY_MAP)
 
     def profile(self, ticker):
         info = yfinance.Ticker(ticker).info
-        profile = {}
-        for raw_key, key in self.PROFILE_KEY_MAP.items():
-            value = info.get(raw_key)
-            if value is not None:
-                profile[key] = float(value)
-        return profile
+        return {
+            key: float(info[key])
+            for key in self.PROFILE_KEYS
+            if info.get(key) is not None
+        }
 
     def dividends(self, ticker):
         return yfinance.Ticker(ticker).dividends
+
+    @staticmethod
+    def _statement_frame(api, timeline, annual_name, quarterly_name):
+        return getattr(
+            api, annual_name if timeline == "annual" else quarterly_name
+        )
 
     @staticmethod
     def _derive_eps(rows, shares):
