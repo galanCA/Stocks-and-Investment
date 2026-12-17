@@ -130,6 +130,11 @@ class SheetsTransport:
 		"""
 		raise NotImplementedError
 
+	def append_run(self, spreadsheet_id, tab, rows, run_id):
+		"""Append a Run once. In-memory transports can check the header."""
+		if not any(row[:2] == rows[0] for row in self.get(spreadsheet_id, tab)):
+			return self.append(spreadsheet_id, tab, rows)
+
 
 class GoogleSheetsTransport(SheetsTransport):
 	"""The default transport: the real Sheets API over a service account.
@@ -186,6 +191,57 @@ class GoogleSheetsTransport(SheetsTransport):
 			body={"values": rows},
 		).execute()
 
+	def append_run(self, spreadsheet_id, tab, rows, run_id):
+		"""Append and reserve the unique Run ID in one atomic Sheets update."""
+		from googleapiclient.errors import HttpError
+
+		spreadsheets = self.service.spreadsheets()
+		range_id = "scanner_run_" + run_id
+
+		def metadata():
+			return spreadsheets.get(
+				spreadsheetId=spreadsheet_id,
+				fields="sheets(properties(sheetId,title)),namedRanges(namedRangeId)",
+			).execute()
+
+		def already_appended(properties):
+			return any(item["namedRangeId"] == range_id
+				for item in properties.get("namedRanges", []))
+
+		properties = metadata()
+		if already_appended(properties):
+			return
+		sheet_id = next((sheet["properties"]["sheetId"] for sheet in properties["sheets"]
+			if sheet["properties"]["title"] == tab), None)
+		if sheet_id is None:
+			raise ValueError(f"Research tab {tab!r} does not exist")
+
+		cell_rows = [
+			{"values": [
+				{"userEnteredValue": {"stringValue": value} if isinstance(value, str)
+					else {"numberValue": value}}
+				for value in row
+			]}
+			for row in rows
+		]
+		requests = [
+			{"addNamedRange": {"namedRange": {
+				"namedRangeId": range_id,
+				"name": range_id,
+				"range": {"sheetId": sheet_id, "startRowIndex": 0, "endRowIndex": 1,
+					"startColumnIndex": 0, "endColumnIndex": 1},
+			}}},
+			{"appendCells": {"sheetId": sheet_id, "rows": cell_rows, "fields": "userEnteredValue"}},
+		]
+		try:
+			return spreadsheets.batchUpdate(
+				spreadsheetId=spreadsheet_id, body={"requests": requests}
+			).execute()
+		except HttpError as error:
+			# A concurrent attempt may have won after the first ID check.
+			if error.resp.status not in (400, 409) or not already_appended(metadata()):
+				raise
+
 
 class SheetsClient:
 	"""The research-sheet client: read the tab, append run blocks.
@@ -225,8 +281,12 @@ class SheetsClient:
 		"""Append rows after the last used row of the configured tab."""
 		return self.transport.append(self.spreadsheet_id, self.tab, rows)
 
+	def append_run(self, rows, run_id):
+		"""Append one Run, allowing the same ID to be retried."""
+		return self.transport.append_run(self.spreadsheet_id, self.tab, rows, run_id)
 
-def build_run_block(run_date, candidates):
+
+def build_run_block(run_date, candidates, run_id=None):
 	"""The exact rows of one run block (see GLOSSARY) — a pure function.
 
 	Given the run date and the Candidates in run order, returns the
@@ -238,11 +298,13 @@ def build_run_block(run_date, candidates):
 	"""
 	header = RUN_HEADER_FORMAT.format(date=_run_date_text(run_date))
 	block = [[header], list(CANDIDATE_COLUMNS)]
+	if run_id is not None:
+		block[0].append("Run ID: " + run_id)
 	block.extend(_candidate_row(candidate) for candidate in candidates)
 	return block
 
 
-def write_run_block(client, candidates, run_date=None):
+def write_run_block(client, candidates, run_date=None, run_id=None):
 	"""Append the run block for one screening run to the research sheet.
 
 	Builds the block (:func:`build_run_block`) and appends it through
@@ -252,7 +314,10 @@ def write_run_block(client, candidates, run_date=None):
 	"""
 	if run_date is None:
 		run_date = datetime.date.today()
-	return client.append_rows(build_run_block(run_date, candidates))
+	rows = build_run_block(run_date, candidates, run_id=run_id)
+	if run_id is not None:
+		return client.append_run(rows, run_id)
+	return client.append_rows(rows)
 
 
 def _candidate_row(candidate):

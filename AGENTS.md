@@ -33,12 +33,11 @@ Never place test files next to the code they test.
 - Entry-point scripts run from the repository root via
   `python -m stocks_investment.<module>`; the entry-point scripts define
   their own `__main__` blocks (library modules such as `stock` do not).
-- The revival is in progress: live data fetching and the Google Sheets
-  integration land in later tickets, so scripts that depend on them do
-  not yet run end to end.
+- Screener and portfolio commands, live data dependencies, and Google
+  Sheets configuration are documented in `README`.
 - Install dependencies with `pip install -r requirements_stock_class.txt`
   (analysis core) or `pip install -r requirements.txt` (everything: core,
-  Google Sheets / email integrations, and pytest).
+  Google Sheets integration and pytest).
 
 ## Conventions
 
