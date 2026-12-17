@@ -21,6 +21,8 @@ See ADR-0009 and ADR-0010.
 - Offline fixtures cover the combined listings, interruption and resume,
   throttling and recovery, and resuming after a Sheets append whose
   response was lost.
+- A 7,430-ticker offline full Run saved two Candidates in one block.
+  Restart fetched no tickers and did not append a second block.
 - Live checks fetched the three universe feeds and screened KO, AAPL,
   and MSFT. The three-ticker Run recovered its saved results on restart.
 - A completed live full-market scan and a real Google Sheets write are
