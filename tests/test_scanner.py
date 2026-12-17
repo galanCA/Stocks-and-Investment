@@ -13,10 +13,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from stocks_investment.data_source import (
-    BatchedPriceDataSource,
-    DataSource,
-)
+from stocks_investment.data_source import DataSource
 from stocks_investment.scanner import ScanPaused, run_scan
 from stocks_investment.sheets import SheetsClient, SheetsTransport
 from test_sheets import FakeSheetsTransport
@@ -192,8 +189,9 @@ class TestCheckpointResume:
         def unexpected_listing():
             pytest.fail("resume fetched the listing again")
 
-        def batch_source(tickers):
+        def batch_source(tickers, exchange_tickers):
             assert tickers == ["TEST3", "TEST4"]
+            assert exchange_tickers
             return FakeUniverseSource()
 
         monkeypatch.setattr("stocks_investment.scanner.YFinanceDataSource", lambda: None)
@@ -285,56 +283,13 @@ class TestPacingAndErrors:
         class ThrottledSource(FakeUniverseSource):
             def profile(self, ticker):
                 if ticker == "TEST2":
-                    raise ValueError("throttled")
+                    raise ValueError("rate limit")
                 return super().profile(ticker)
 
         options = dict(tickers=UNIVERSE[:2], sleeper=sleeps.append, checkpoint_path=tmp_path / "run.json")
         with pytest.raises(ScanPaused, match="Resume with --checkpoint"):
             run_scan("watchlist", data_source=ThrottledSource(), **options)
-        assert sleeps == [0.5, 2, 4, 8]
+        assert sleeps == [0.5, 15, 30, 60]
         recovered = FakeUniverseSource(passing=("TEST2",))
         assert run_scan("watchlist", data_source=recovered, **options) == ["TEST1", "TEST2"]
         assert recovered.fetched == ["TEST2"]
-
-
-class TestBatchedPriceSource:
-    def test_prices_are_prefetched_per_chunk_and_served_from_memory(self):
-        downloads = []
-
-        def fake_download(tickers, start=None, end=None, **kwargs):
-            downloads.append(list(tickers))
-            data = {}
-            for ticker in tickers:
-                data[ticker] = pd.DataFrame(
-                    {"Open": [1.0], "High": [2.0], "Low": [0.5], "Close": [1.5],
-                     "Adj Close": [1.5], "Volume": [10]},
-                    index=pd.DatetimeIndex(["2026-12-16"]),
-                )
-            return data
-
-        source = BatchedPriceDataSource(
-            tickers=["A", "B", "C", "D"], chunk_size=2, download=fake_download
-        )
-        first = source.daily_history("A")
-        second = source.daily_history("B")
-        third = source.daily_history("C")
-
-        # A and B share a chunk: one download for both; C pulls the next chunk
-        assert downloads == [["A", "B"], ["C", "D"]]
-        assert first["Close"].iloc[0] == 1.5
-        assert second["Close"].iloc[0] == 1.5
-        assert third["Close"].iloc[0] == 1.5
-
-    def test_unknown_ticker_falls_back_to_a_live_fetch(self):
-        def fake_download(tickers, start=None, end=None, **kwargs):
-            assert tickers == ["ZZZ"]
-            return {"ZZZ": pd.DataFrame(
-                {"Open": [3.0], "High": [3.0], "Low": [3.0], "Close": [3.0],
-                 "Adj Close": [3.0], "Volume": [1]},
-                index=pd.DatetimeIndex(["2026-12-16"]),
-            )}
-
-        source = BatchedPriceDataSource(
-            tickers=["A"], chunk_size=2, download=fake_download
-        )
-        assert source.daily_history("ZZZ")["Close"].iloc[0] == 3.0

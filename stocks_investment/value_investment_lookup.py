@@ -129,6 +129,9 @@ def _screen_stock(TMK, highprice=10000, max_current_ratio=2,
 	except (ValueError, KeyError) as error:
 		print("\t[Error] Sales/Enterprise Size: %s" % error)
 		return False
+	if revenue is None:
+		print("\t[Error] Sales/Enterprise Size: no revenue")
+		return False
 	if revenue > min_total_revenue:
 		print("\t[ Ok ] Sales/Enterprise Size")
 	else:

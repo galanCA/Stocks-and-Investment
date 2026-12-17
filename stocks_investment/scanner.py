@@ -6,25 +6,20 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import tempfile
 import time
 from uuid import uuid4
 
 from filelock import FileLock
 
-from .data_source import BatchedPriceDataSource, YFinanceDataSource
+from .data_source import BatchedPriceDataSource, YFinanceDataSource, is_throttling
 from .sheets import SheetsClient, write_run_block
 from .value_investment_lookup import screen_candidate
 
 UNIVERSES = ("watchlist", "nasdaq", "other", "sp500", "full")
 BASE_PAUSE = 0.5
 RETRY_DELAYS = (2, 4, 8)
-NON_COMMON_SECURITY = re.compile(
-    r"\b(?:preferred (?:stock|shares|securities|units)|"
-    r"(?:warrants?|rights?|units?|notes?|debentures?)(?:$|,|\s+(?:to|each|consisting)\b))",
-    re.IGNORECASE,
-)
+THROTTLE_DELAYS = (15, 30, 60)
 
 
 class ScanPaused(RuntimeError):
@@ -76,25 +71,10 @@ class Checkpoint:
             temporary.unlink(missing_ok=True)
 
 
-def _exchange_tickers(rows, symbol_key):
-    return [
-        row[symbol_key] for row in rows
-        if row.get("ETF") == "N" and row.get("Test Issue") != "Y"
-        and not NON_COMMON_SECURITY.search(row.get("Security Name", "").strip().rsplit(" - ", 1)[-1])
-    ]
-
-
 def _resolve_universe(universe, tickers, source):
     if universe == "watchlist":
         return tickers
-    if universe == "sp500":
-        return [row["Symbol"] for row in source.sp500_tickers()]
-    listed_tickers = []
-    if universe in ("nasdaq", "full"):
-        listed_tickers.extend(_exchange_tickers(source.nasdaq_tickers(), "Symbol"))
-    if universe in ("other", "full"):
-        listed_tickers.extend(_exchange_tickers(source.other_tickers(), "NASDAQ Symbol"))
-    return listed_tickers
+    return source.listed_tickers(universe)
 
 
 def _default_checkpoint_path(options):
@@ -111,7 +91,8 @@ def _screen_with_backoff(ticker, source, criteria, sleeper, checkpoint_path):
                 raise ScanPaused(
                     f"{ticker}: {error}. Resume with --checkpoint {checkpoint_path}"
                 ) from error
-            delay = RETRY_DELAYS[attempt]
+            delays = THROTTLE_DELAYS if is_throttling(error) else RETRY_DELAYS
+            delay = delays[attempt]
             print(f"{ticker}: {error}; retrying in {delay}s")
             sleeper(delay)
 
@@ -157,7 +138,8 @@ def run_scan(universe, tickers=None, data_source=None, sleeper=time.sleep,
         run_tickers = checkpoint.state["tickers"]
         print(f"Run {checkpoint.state['date']} over {universe}: {len(run_tickers)} tickers (checkpoint: {path})")
         remaining = [ticker for ticker in run_tickers if ticker not in checkpoint.results]
-        source = data_source if data_source is not None else BatchedPriceDataSource(tickers=remaining)
+        source = data_source if data_source is not None else BatchedPriceDataSource(
+            tickers=remaining, exchange_tickers=universe != "watchlist")
         for position, ticker in enumerate(run_tickers, start=1):
             if ticker in checkpoint.results:
                 continue

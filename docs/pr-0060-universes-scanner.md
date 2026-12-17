@@ -25,6 +25,8 @@ See ADR-0009 and ADR-0010.
   Restart fetched no tickers and did not append a second block.
 - Live checks fetched the three universe feeds and screened KO, AAPL,
   and MSFT. The three-ticker Run recovered its saved results on restart.
+- The live full-mode trial loaded 6,154 eligible tickers after listing
+  filters and began checkpointing per-ticker verdicts.
 - A completed live full-market scan and a real Google Sheets write are
   still unverified.
 

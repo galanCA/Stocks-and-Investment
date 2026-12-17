@@ -1400,12 +1400,33 @@ class cryptocurrency(Technical_Analysis):
 
 			self.trade_history = temp
 
-def getNASDAQTickerList():
-	# Moved behind the data-source boundary with ticket #35:
-	# YFinanceDataSource.nasdaq_tickers().
-	raise NotImplementedError("ticker universes live on the boundary (see scanner)")
+def getNASDAQTickerList(data_source=None):
+	'''
+	The NASDAQ-listed ticker table as a DataFrame, through the
+	data-source boundary (ADR-0002): symbols, names, the 'ETF' and
+	'Test Issue' flags, and the rest of the exchange's columns. Pass a
+	data source to bypass the network (tests, checkpoints); defaults to
+	the live boundary.
+	'''
+	source = data_source if data_source is not None else YFinanceDataSource()
+	return pd.DataFrame(source.nasdaq_tickers())
 
-def getOtherTickerList():
-	# Moved behind the data-source boundary with ticket #35:
-	# YFinanceDataSource.other_tickers().
-	raise NotImplementedError("ticker universes live on the boundary (see scanner)")
+def getOtherTickerList(data_source=None):
+	'''
+	The other-exchanges ticker table as a DataFrame, through the
+	data-source boundary (ADR-0002): 'ACT Symbol', the 'ETF' and
+	'Test Issue' flags, 'NASDAQ Symbol', and the exchange's other
+	columns. Pass a data source to bypass the network; defaults to the
+	live boundary.
+	'''
+	source = data_source if data_source is not None else YFinanceDataSource()
+	return pd.DataFrame(source.other_tickers())
+
+def getSP500TickerList(data_source=None):
+	'''
+	The S&P 500 constituent table as a DataFrame, through the
+	data-source boundary (ADR-0002). Pass a data source to bypass the
+	network; defaults to the live boundary.
+	'''
+	source = data_source if data_source is not None else YFinanceDataSource()
+	return pd.DataFrame(source.sp500_tickers())
