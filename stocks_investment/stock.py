@@ -38,6 +38,13 @@ class Fundamental_Analysis(object):
 	period, each row carrying a 'date' key. Unimplemented metrics raise
 	NotImplementedError; missing data raises a ValueError naming the
 	ticker and the missing piece — never a sentinel value.
+
+	Sparse statement tail (ADR-0003): statements carry a handful of dense
+	periods followed by a tail missing individual lines. Period-iterating
+	metrics therefore compute only over the periods that carry their
+	required lines and skip the rest; they raise a clear error only when
+	NO period carries them, because the metric is then not computable at
+	all. Global inputs (the profile) are still required outright.
 	'''
 
 	def __init__(self, ticker, data_source=None):
@@ -94,6 +101,11 @@ class Fundamental_Analysis(object):
 		'''
 		Enterprise Value: how much it would cost to buy the company outright
 
+		Computed over the balance-sheet periods that carry Total debt and
+		Cash and cash equivalents; sparse-tail periods without them are
+		skipped (ADR-0003), and the metric raises only when no period
+		carries the lines, because it is then not computable at all.
+
 		https://www.investopedia.com/terms/e/enterprisevalue.asp
 		'''
 		self.__timelineCheck(timeline)
@@ -101,32 +113,59 @@ class Fundamental_Analysis(object):
 		self.__createValuationMetrics(self.balance_stmts)
 		self.__createProfile()
 
-		for i in range(0, len(self.valuations)):
-			debt = self.__require(self.balance_stmts[i], "Total debt", "balance sheet")
-			cash = self.__require(self.balance_stmts[i], "Cash and cash equivalents", "balance sheet")
-			self.valuations[i]["EV"] = self.company_profile['marketCap'] + debt - cash
+		market_cap = self.__require(self.company_profile, "marketCap", "profile")
+		computed = 0
+		for i in range(0, len(self.balance_stmts)):
+			row = self.balance_stmts[i]
+			debt = row.get("Total debt")
+			cash = row.get("Cash and cash equivalents")
+			if debt is None or cash is None:
+				continue  # sparse-tail period without the lines (ADR-0003)
+			self.valuations[i]["EV"] = market_cap + debt - cash
+			computed += 1
+
+		if computed == 0:
+			raise ValueError(
+				"%s: no balance sheet period carries Total debt and "
+				"Cash and cash equivalents (no enterprise value)" % self.ticker
+			)
 
 		return self.valuations
 
 	def EVperRevenue(self, timeline='annual'):
 		'''
 		Enterprise Value per revenue, aligned across statements by period
-		date (statements can differ in which periods they carry)
+		date (statements can differ in which periods they carry). The
+		enterprise value and revenue must be present for the same period;
+		periods missing either input are skipped (ADR-0003), and the
+		metric raises only when no period carries both.
 		'''
 		self.__timelineCheck(timeline)
 		self.__createIncomeMetrics(timeline)
 		self.__createBalanceMetrics(timeline)
 
-		if not hasattr(self, "valuations") or "EV" not in self.valuations[0]:
+		if not hasattr(self, "valuations") or not any("EV" in row for row in self.valuations):
 			self.enterpriseValue(timeline)
 
 		income_by_date = {row["date"]: row for row in self.income_stmts}
+		computed = 0
 		for row in self.valuations:
+			if "EV" not in row:
+				continue  # sparse-tail period skipped with enterpriseValue
 			income_row = income_by_date.get(row["date"])
 			if income_row is None:
 				continue
-			revenue = self.__require(income_row, "Revenue", "income statement")
+			revenue = income_row.get("Revenue")
+			if revenue is None:
+				continue  # sparse-tail period without revenue (ADR-0003)
 			row["ev_revenue"] = row["EV"]/revenue
+			computed += 1
+
+		if computed == 0:
+			raise ValueError(
+				"%s: no period carries both an enterprise value and "
+				"Revenue (no EV per revenue)" % self.ticker
+			)
 
 		return self.valuations
 
@@ -138,7 +177,9 @@ class Fundamental_Analysis(object):
 		Book value: tangible assets minus liabilities. Tangible assets are
 		total current assets minus goodwill and intangible assets.
 
-		Assumption: current outstanding shares are the same throughout the years
+		Sparse-tail periods without the three lines are skipped
+		(ADR-0003); the metric raises only when no period carries them,
+		because it is then not computable at all.
 
 		https://www.investopedia.com/terms/b/bookvalue.asp
 		'''
@@ -146,26 +187,55 @@ class Fundamental_Analysis(object):
 		self.__createBalanceMetrics(timeline)
 		self.__createValuationMetrics(self.balance_stmts)
 
+		computed = 0
 		for i in range(0, len(self.balance_stmts)):
-			goodwill = self.__require(self.balance_stmts[i], "Goodwill and Intangible Assets", "balance sheet")
-			current_assets = self.__require(self.balance_stmts[i], "Total current assets", "balance sheet")
-			current_liabilities = self.__require(self.balance_stmts[i], "Total current liabilities", "balance sheet")
+			row = self.balance_stmts[i]
+			goodwill = row.get("Goodwill and Intangible Assets")
+			current_assets = row.get("Total current assets")
+			current_liabilities = row.get("Total current liabilities")
+			if current_assets is None or goodwill is None or current_liabilities is None:
+				continue  # sparse-tail period without the lines (ADR-0003)
 			self.valuations[i]["Book value"] = current_assets - goodwill - current_liabilities
+			computed += 1
+
+		if computed == 0:
+			raise ValueError(
+				"%s: no balance sheet period carries Total current assets, "
+				"Goodwill and Intangible Assets and Total current liabilities "
+				"(no book value)" % self.ticker
+			)
 
 		return self.valuations
 
 	def BookValuePerShare(self, timeline='annual'):
+		'''
+		Book value over the current outstanding shares, one value per
+		period (share-count changes across periods are accepted as
+		screening noise, ADR-0003). Periods without book value are
+		skipped with bookValue; the metric raises only when no period
+		carries one.
+		'''
 		self.__timelineCheck(timeline)
 		self.__createBalanceMetrics(timeline)
 		self.__createValuationMetrics(self.balance_stmts)
 		self.__createProfile()
 
-		if "Book value" not in self.valuations[0]:
+		if not any("Book value" in row for row in self.valuations):
 			self.bookValue(timeline)
 
 		shares = self.__require(self.company_profile, "sharesOutstanding", "profile")
-		for i in range(0, len(self.balance_stmts)):
+		computed = 0
+		for i in range(0, len(self.valuations)):
+			if "Book value" not in self.valuations[i]:
+				continue  # sparse-tail period skipped with bookValue
 			self.valuations[i]["BVpS"] = self.valuations[i]["Book value"]/shares
+			computed += 1
+
+		if computed == 0:
+			raise ValueError(
+				"%s: no balance sheet period carries book value "
+				"(no book value per share)" % self.ticker
+			)
 
 		return self.valuations
 
@@ -173,8 +243,24 @@ class Fundamental_Analysis(object):
 		raise NotImplementedError("PEG is not implemented (revival spec: unimplemented metrics stay explicit)")
 
 	def priceSalesRatio(self, timeline='annual'):
-		# Ticket #38 completes this method on the canonical representation.
-		raise NotImplementedError("priceSalesRatio is not implemented yet (ticket #38)")
+		'''
+		Price-to-sales: the last close over the revenue per share of the
+		latest statement period that carries one. Sparse-tail periods
+		without revenue are skipped by RevenuePerShare (ADR-0003); the
+		metric raises when no period carries revenue per share.
+		'''
+		rows = self.RevenuePerShare(timeline)
+		for row in rows:
+			if "Revenue per share" in row:
+				last_close = float(self.trade_history["Close"].iloc[-1])
+				return last_close/row["Revenue per share"]
+		# Unreachable while RevenuePerShare guarantees a computed row;
+		# kept so a refactor can never turn a missing metric into a
+		# sentinel return value.
+		raise ValueError(
+			"%s: no statement period carries revenue per share "
+			"(no price-to-sales)" % self.ticker
+		)
 
 	def enterpriseEBITDA(self, timeline='annual'):
 		raise NotImplementedError("enterpriseEBITDA is not implemented (needs EBITDA first)")
@@ -186,33 +272,142 @@ class Fundamental_Analysis(object):
 	### Financials ####
 	'''
 	def debtPerCurrentRatio(self, timeline='annual'):
-		# Ticket #38 completes this method on the canonical representation.
-		raise NotImplementedError("debtPerCurrentRatio is not implemented yet (ticket #38)")
+		'''
+		Total liabilities over the period's computed current ratio,
+		date-aligned between the balance sheet and the current-ratio
+		container. Sparse-tail periods without the lines are skipped
+		(ADR-0003); the metric raises only when no period carries both.
+		'''
+		self.__timelineCheck(timeline)
+		self.__createBalanceMetrics(timeline)
+		self.currentRatio(timeline)
+
+		balance_by_date = {row["date"]: row for row in self.balance_stmts}
+		computed = 0
+		for row in self.financial:
+			if "Current-ratio" not in row:
+				continue  # sparse-tail period skipped with currentRatio
+			balance_row = balance_by_date.get(row["date"])
+			if balance_row is None:
+				continue
+			total_liab = balance_row.get("totalLiab")
+			if total_liab is None:
+				continue  # sparse-tail period without total liabilities
+			row["Debt-current-ratio"] = total_liab/row["Current-ratio"]
+			computed += 1
+
+		if computed == 0:
+			raise ValueError(
+				"%s: no balance sheet period carries totalLiab alongside "
+				"its current ratio (no debt-per-current ratio)" % self.ticker
+			)
+
+		return self.financial
 
 	def currentRatio(self, timeline='annual'):
 		'''
 		Current ratio: total current assets over total current liabilities,
 		computed from the balance sheet (the screener uses the profile's
 		currentRatio directly; this is the statement-derived form).
+
+		Date-aligned onto the financial container by period date; sparse-
+		tail periods without the two lines are skipped (ADR-0003), and
+		the metric raises only when no period carries them.
 		'''
 		self.__timelineCheck(timeline)
 		self.__createBalanceMetrics(timeline)
 		self.__createFinancialMetrics(self.balance_stmts)
 
-		for i in range(0, len(self.balance_stmts)):
-			current_assets = self.__require(self.balance_stmts[i], "Total current assets", "balance sheet")
-			current_liabilities = self.__require(self.balance_stmts[i], "Total current liabilities", "balance sheet")
-			self.financial[i]["Current-ratio"] = current_assets/current_liabilities
+		balance_by_date = {row["date"]: row for row in self.balance_stmts}
+		computed = 0
+		for row in self.financial:
+			balance_row = balance_by_date.get(row["date"])
+			if balance_row is None:
+				continue
+			current_assets = balance_row.get("Total current assets")
+			current_liabilities = balance_row.get("Total current liabilities")
+			if current_assets is None or current_liabilities is None:
+				continue  # sparse-tail period without the lines (ADR-0003)
+			row["Current-ratio"] = current_assets/current_liabilities
+			computed += 1
+
+		if computed == 0:
+			raise ValueError(
+				"%s: no balance sheet period carries Total current assets "
+				"and Total current liabilities (no current ratio)" % self.ticker
+			)
 
 		return self.financial
 
 	def RevenuePerShare(self, timeline='annual'):
-		# Ticket #38 completes this method on the canonical representation.
-		raise NotImplementedError("RevenuePerShare is not implemented yet (ticket #38)")
+		'''
+		Revenue per share: revenue per period over the current
+		outstanding shares (share-count changes across periods are
+		accepted as screening noise, ADR-0003). Date-aligned onto the
+		financial container by period date; sparse-tail periods without
+		a revenue line are skipped, and the metric raises only when no
+		period carries one.
+		'''
+		self.__timelineCheck(timeline)
+		self.__createIncomeMetrics(timeline)
+		self.__createProfile()
+		self.__createFinancialMetrics(self.income_stmts)
+
+		shares = self.__require(self.company_profile, "sharesOutstanding", "profile")
+		income_by_date = {row["date"]: row for row in self.income_stmts}
+		computed = 0
+		for row in self.financial:
+			income_row = income_by_date.get(row["date"])
+			if income_row is None:
+				continue
+			revenue = income_row.get("Revenue")
+			if revenue is None:
+				continue  # sparse-tail period without revenue (ADR-0003)
+			row["Revenue per share"] = revenue/shares
+			computed += 1
+
+		if computed == 0:
+			raise ValueError(
+				"%s: no income statement period carries Revenue "
+				"(no revenue per share)" % self.ticker
+			)
+
+		return self.financial
 
 	def EPS(self, timeline='annual'):
-		# Ticket #38 completes this method on the canonical representation.
-		raise NotImplementedError("EPS is not implemented yet (ticket #38)")
+		'''
+		Earnings per share: net income per period over the current
+		outstanding shares — the derivation the boundary applies to
+		yahoo statements, which carry no EPS rows (ADR-0003, accepted
+		as screening noise). Date-aligned onto the financial container
+		by period date; sparse-tail periods without a net income line
+		are skipped, and the metric raises only when no period carries
+		one.
+		'''
+		self.__timelineCheck(timeline)
+		self.__createIncomeMetrics(timeline)
+		self.__createProfile()
+		self.__createFinancialMetrics(self.income_stmts)
+
+		shares = self.__require(self.company_profile, "sharesOutstanding", "profile")
+		income_by_date = {row["date"]: row for row in self.income_stmts}
+		computed = 0
+		for row in self.financial:
+			income_row = income_by_date.get(row["date"])
+			if income_row is None:
+				continue
+			net_income = income_row.get("netIncome")
+			if net_income is None:
+				continue  # sparse-tail period without net income (ADR-0003)
+			row["EPS"] = net_income/shares
+			computed += 1
+
+		if computed == 0:
+			raise ValueError(
+				"%s: no income statement period carries netIncome (no EPS)" % self.ticker
+			)
+
+		return self.financial
 
 	def EBITDA(self, timeline='annual'):
 		raise NotImplementedError("EBITDA is not implemented (revival spec: unimplemented metrics stay explicit)")

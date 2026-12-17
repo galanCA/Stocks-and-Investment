@@ -6,11 +6,32 @@ actual value found, and returning True only when every enabled
 criterion passes. Data arrives through the data-source boundary
 (ADR-0002): production uses yfinance, tests inject fixtures.
 
-Ticket #35 restores the ticker-universe modes; ticket #36 lands the
-research-sheet writes (ADR-0009's append-only run blocks).
+The research flow: passing tickers become Candidates, each summarized
+by valueStocks and appended to the research sheet as one dated run
+block (ADR-0009). Ticket #35 restores the ticker-universe modes.
 '''
 
+from .sheets import SheetsClient, write_run_block
 from .stock import stock
+
+
+def _eps_growth_percent(eps_years):
+	'''
+	The early-vs-late EPS growth over the available years (most-recent
+	first in, chronological inside): the years split in half, each side
+	averaged — the ADR-0003 adaptation of the 10-year first-3/last-3
+	shape. Returns None when the growth is not computable (fewer than
+	two years, or a non-positive early average).
+	'''
+	if len(eps_years) < 2:
+		return None
+	eps_chronological = list(reversed(eps_years))
+	half = max(1, len(eps_chronological)//2)
+	eps_avg_beginning = sum(eps_chronological[:half])/half
+	if eps_avg_beginning <= 0:
+		return None
+	eps_avg_end = sum(eps_chronological[-half:])/half
+	return 100*((eps_avg_end - eps_avg_beginning)/eps_avg_beginning)
 
 
 def defensive_investor_portafolio(ticker, highprice=10000,
@@ -113,22 +134,13 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 
 	################ Earnings growth (available history) ################
 	'''
-	Early-period vs late-period EPS: the available years split in half,
-	each side averaged. Adapted from the 10-year first-3/last-3 shape
-	because Yahoo carries ~4 dense years (ADR-0003).
+	Early-period vs late-period EPS over the years Yahoo carries
+	(ADR-0003), via _eps_growth_percent
 	'''
-	if len(eps_years) < 2:
-		print("\t[Fail] Earnings per share Growth: not enough EPS history")
+	eps_growth = _eps_growth_percent(eps_years)
+	if eps_growth is None:
+		print("\t[Fail] Earnings per share Growth: not computable from the available history")
 		return False
-	# statements arrive most-recent-first: walk them chronologically
-	eps_chronological = list(reversed(eps_years))
-	half = max(1, len(eps_chronological)//2)
-	eps_avg_beginning = sum(eps_chronological[:half])/half
-	eps_avg_end = sum(eps_chronological[-half:])/half
-	if eps_avg_beginning <= 0:
-		print("\t[Fail] Earnings per share Growth")
-		return False
-	eps_growth = 100*((eps_avg_end - eps_avg_beginning)/eps_avg_beginning)
 	if eps_growth > min_earnings_growth:
 		print("\t[ Ok ] Earnings per share Growth")
 	else:
@@ -150,33 +162,80 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 	return True
 
 
-def valueStocks(ticker, sheetClass, cellnumber):
+def valueStocks(ticker, data_source=None):
 	'''
-	The per-candidate research summary and its research-sheet write —
-	lands with ticket #36 (the in-repo Sheets wrapper; ADR-0009's
-	append-only run blocks)
+	The per-Candidate research summary (the ADR-0009 row schema):
+	current close, book value per share, the percent to book value, and
+	the criterion values — built from the stock, ready for a run block.
+	Fields that cannot be computed come back as None and render as
+	empty cells.
 	'''
-	raise NotImplementedError("valueStocks lands with ticket #36 (Sheets wrapper + run-block writes)")
+	def _safe(compute):
+		try:
+			return compute()
+		except (ValueError, KeyError):
+			return None
+
+	TMK = stock(ticker, data_source=data_source)
+	close = _safe(lambda: float(TMK.trade_history["Close"].iloc[-1]))
+	bvps = _safe(TMK.bookValuePerShare)
+	eps_years = [
+		row["EPS"] for row in TMK.income() if row.get("EPS") is not None
+	]
+
+	return {
+		"ticker": ticker,
+		"close": close,
+		"book_value_per_share": bvps,
+		"percent_to_book": None if (close is None or not close or bvps is None)
+			else 100*(bvps - close)/close,
+		"trailing_pe": _safe(TMK.trailingPE),
+		"current_ratio": _safe(lambda: TMK.profile()["currentRatio"]),
+		"revenue": _safe(lambda: TMK.income()[0]["Revenue"]),
+		"eps_growth_percent": _eps_growth_percent(eps_years),
+	}
 
 
-def main():
+def main(ticker_list=None, data_source=None, sheets_client=None, config_path="email_passwd.init"):
 	'''
-	Watchlist mode: screen a hand-picked ticker list end to end and
-	print the candidates. Ticket #35 restores the universe modes;
-	ticket #36 appends candidates to the research sheet.
+	Watchlist mode: screen a hand-picked ticker list end to end, print
+	the candidates, and append the run block to the research sheet when
+	the sheet is configured (ADR-0009). The sheets client is injectable
+	for tests; None attempts the config-driven default and skips the
+	write with a clear message when unconfigured. Ticket #35 restores
+	the universe modes.
 	'''
-	ticker_list = ["AAPL", "TSLA"]
+	if ticker_list is None:
+		ticker_list = ["AAPL", "TSLA"]
 
 	passTestStock = []
 	for ticker in ticker_list:
 		print(ticker)
-		worthy = defensive_investor_portafolio(ticker, dividends_on=True)
+		worthy = defensive_investor_portafolio(ticker, dividends_on=True, data_source=data_source)
 
 		print(ticker, ": ", worthy, "\n")
 		if worthy:
 			passTestStock.append(ticker)
 
 	print("Stock to look into: ", passTestStock)
+
+	if not passTestStock:
+		return passTestStock
+
+	candidates = [valueStocks(ticker, data_source=data_source) for ticker in passTestStock]
+
+	client = sheets_client
+	if client is None:
+		try:
+			client = SheetsClient.from_config(config_path)
+		except ValueError as error:
+			print("Research sheet not configured (%s); skipping the write" % error)
+			return passTestStock
+
+	write_run_block(client, candidates)
+	print("Run block appended to the research sheet")
+
+	return passTestStock
 
 
 if __name__ == '__main__':
