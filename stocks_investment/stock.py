@@ -14,7 +14,6 @@ import datetime
 import numpy as np
 import requests
 from functools			import reduce
-from ftplib 			import FTP
 from math 				import sqrt
 from matplotlib.dates 	import  DateFormatter, WeekdayLocator, DayLocator, \
       							MinuteLocator, MONDAY, date2num
@@ -1401,59 +1400,33 @@ class cryptocurrency(Technical_Analysis):
 
 			self.trade_history = temp
 
-def getNASDAQTickerList():
-	ftp = FTP('ftp.nasdaqtrader.com')
+def getNASDAQTickerList(data_source=None):
+	'''
+	The NASDAQ-listed ticker table as a DataFrame, through the
+	data-source boundary (ADR-0002): symbols, names, the 'ETF' and
+	'Test Issue' flags, and the rest of the exchange's columns. Pass a
+	data source to bypass the network (tests, checkpoints); defaults to
+	the live boundary.
+	'''
+	source = data_source if data_source is not None else YFinanceDataSource()
+	return pd.DataFrame(source.nasdaq_tickers())
 
-	# Test connection was successful
-	print(ftp.login())
+def getOtherTickerList(data_source=None):
+	'''
+	The other-exchanges ticker table as a DataFrame, through the
+	data-source boundary (ADR-0002): 'ACT Symbol', the 'ETF' and
+	'Test Issue' flags, 'NASDAQ Symbol', and the exchange's other
+	columns. Pass a data source to bypass the network; defaults to the
+	live boundary.
+	'''
+	source = data_source if data_source is not None else YFinanceDataSource()
+	return pd.DataFrame(source.other_tickers())
 
-	ftp.cwd("SymbolDirectory")
-
-	lines = []
-	ftp.retrlines("RETR nasdaqlisted.txt", lines.append)
-
-	ftp.quit()
-
-	ticker_list = []
-	index = []
-	for l in lines:
-		ticker_list.append(l.split("|"))
-
-	ticker = pd.DataFrame(data=ticker_list[1:-1],
-							columns=ticker_list[0])
-
-	return ticker
-
-def getOtherTickerList():
-	ftp = FTP('ftp.nasdaqtrader.com')
-
-	# Test connection was successful
-	print(ftp.login())
-
-	ftp.cwd("SymbolDirectory")
-
-	#ftp.retrbinary("RETR nasdaqlisted.txt",open("nasdaqlisted.txt",wb).write)
-
-	lines = []
-	ftp.retrlines("RETR otherlisted.txt", lines.append)
-
-	#print (lines)
-
-	ftp.quit()
-
-	ticker_list = []
-	index = []
-	for l in lines:
-		ticker_list.append(l.split("|"))
-
-	ticker_list = ticker_list[0:-2]
-
-	ticker = pd.DataFrame(columns=ticker_list[0],
-							data=ticker_list[1:])
-	return ticker
-
-def getSP500TickerList():
-	data = pd.read_html('https://en.wikipedia.org/wiki/List_of_S%26P_500_companies')
-	table = data[0]
-	return table
-
+def getSP500TickerList(data_source=None):
+	'''
+	The S&P 500 constituent table as a DataFrame, through the
+	data-source boundary (ADR-0002). Pass a data source to bypass the
+	network; defaults to the live boundary.
+	'''
+	source = data_source if data_source is not None else YFinanceDataSource()
+	return pd.DataFrame(source.sp500_tickers())

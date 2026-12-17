@@ -19,6 +19,13 @@ throttling rather than crashing.
 
 ## Consequences
 
-- The checkpoint file is a local cache, gitignored.
+- The checkpoint is local and gitignored under `.checkpoints/`.
+  It records the initial ticker list, screening options and completed
+  verdicts, including the candidate summaries needed for export.
+  Updates replace the file atomically; one process holds the checkpoint
+  lock while it screens or exports.
 - A run is safely killable at any point; "complete" means the universe
   is exhausted, not that the process never stopped.
+- Provider exceptions trigger bounded retries with increasing delays.
+  If they persist, the scanner stops and leaves that ticker pending
+  rather than exporting an incomplete run or recording a rejection.

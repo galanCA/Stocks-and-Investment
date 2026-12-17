@@ -11,6 +11,7 @@ injectable (the ADR-0002 boundary shape), so the suite runs offline
 """
 
 import datetime
+from unittest.mock import Mock
 
 import pytest
 
@@ -22,6 +23,35 @@ from stocks_investment.sheets import (
 	sheet_config,
 	write_run_block,
 )
+
+
+def test_google_run_append_is_atomic_and_handles_a_concurrent_retry():
+	from googleapiclient.errors import HttpError
+	from httplib2 import Response
+
+	transport = object.__new__(GoogleSheetsTransport)
+	transport.service = Mock()
+	api = transport.service.spreadsheets.return_value
+	sheet = {"sheets": [{"properties": {"sheetId": 7, "title": "Research"}}]}
+	reserved = dict(sheet, namedRanges=[{"namedRangeId": "scanner_run_abc"}])
+	api.get.return_value.execute.side_effect = [sheet, reserved]
+	api.batchUpdate.return_value.execute.side_effect = HttpError(
+		Response({"status": "400"}), b'{"error": {"message": "ID already exists"}}'
+	)
+
+	transport.append_run("spreadsheet", "Research", [["ABC", 10.0]], "abc")
+
+	requests = api.batchUpdate.call_args.kwargs["body"]["requests"]
+	assert requests[0]["addNamedRange"]["namedRange"]["namedRangeId"] == "scanner_run_abc"
+	assert requests[1] == {"appendCells": {
+		"sheetId": 7, "fields": "userEnteredValue", "rows": [
+			{"values": [
+				{"userEnteredValue": {"stringValue": "ABC"}},
+				{"userEnteredValue": {"numberValue": 10.0}},
+			]},
+		],
+	}}
+	assert api.batchUpdate.call_count == 1
 
 
 RUN_DATE = "2026-12-16"

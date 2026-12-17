@@ -55,6 +55,19 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 		print("Error with ticker")
 		return False
 
+	return _screen_stock(TMK, highprice, max_current_ratio, min_price_earnings,
+		max_price_book_value, min_total_revenue, min_earnings_stability,
+		years_earnings_stability, min_earnings_growth, dividends_on)
+
+
+def _screen_stock(TMK, highprice=10000, max_current_ratio=2,
+	min_price_earnings=26.5, max_price_book_value=1, min_total_revenue=500000,
+	min_earnings_stability=0, years_earnings_stability=10, min_earnings_growth=26,
+	dividends_on=True, summarize=False):
+	if TMK.trade_history.empty:
+		print("\t[Error] Price: no history")
+		return False
+
 	####################### Price #####################################
 	price = float(TMK.trade_history["Close"].iloc[-1])
 	if (highprice < price):
@@ -63,8 +76,13 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 	print ("\t[ Ok ] Price")
 
 	####################### Current ratio ##############################
+	if summarize:
+		# A failed request is different from a profile without the field.
+		profile = TMK.profile()
 	try:
-		current_ratio = TMK.profile()["currentRatio"]
+		if not summarize:
+			profile = TMK.profile()
+		current_ratio = profile["currentRatio"]
 	except (ValueError, KeyError):
 		print("\t[Error] Current Ratio")
 		return False
@@ -91,8 +109,9 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 
 	########################## Price to book ###########################
 	try:
-		price_book = TMK.pricePerBookValue()
-	except ValueError as error:
+		book_value = TMK.bookValuePerShare()
+		price_book = price / book_value
+	except (ValueError, ZeroDivisionError) as error:
 		print("\t[Error] Price book value: %s" % error)
 		return False
 	if price_book < max_price_book_value and price_book >= 0:
@@ -109,6 +128,9 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 		revenue = TMK.income()[0]["Revenue"]
 	except (ValueError, KeyError) as error:
 		print("\t[Error] Sales/Enterprise Size: %s" % error)
+		return False
+	if revenue is None:
+		print("\t[Error] Sales/Enterprise Size: no revenue")
 		return False
 	if revenue > min_total_revenue:
 		print("\t[ Ok ] Sales/Enterprise Size")
@@ -159,6 +181,9 @@ def defensive_investor_portafolio(ticker, highprice=10000,
 			return False
 
 	############################# End ####################################
+	if summarize:
+		return _candidate_values(TMK.ticker, price, book_value,
+			price_earnings, current_ratio, revenue, eps_growth)
 	return True
 
 
@@ -170,29 +195,44 @@ def valueStocks(ticker, data_source=None):
 	Fields that cannot be computed come back as None and render as
 	empty cells.
 	'''
+	return _candidate_summary(stock(ticker, data_source=data_source))
+
+
+def screen_candidate(ticker, data_source, **criteria):
+	"""Screen once and summarize a passing ticker from the same data."""
+	security = stock(ticker, data_source=data_source)
+	return _screen_stock(security, summarize=True, **criteria) or None
+
+
+def _candidate_summary(TMK):
 	def _safe(compute):
 		try:
 			return compute()
 		except (ValueError, KeyError):
 			return None
 
-	TMK = stock(ticker, data_source=data_source)
 	close = _safe(lambda: float(TMK.trade_history["Close"].iloc[-1]))
 	bvps = _safe(TMK.bookValuePerShare)
 	eps_years = [
 		row["EPS"] for row in TMK.income() if row.get("EPS") is not None
 	]
+	profile = _safe(lambda: TMK.company_profile if hasattr(TMK, "company_profile") else TMK.profile())
+	return _candidate_values(TMK.ticker, close, bvps, _safe(TMK.trailingPE),
+		(profile or {}).get("currentRatio"), _safe(lambda: TMK.income()[0]["Revenue"]),
+		_eps_growth_percent(eps_years))
 
+
+def _candidate_values(ticker, close, bvps, pe, current_ratio, revenue, eps_growth):
 	return {
 		"ticker": ticker,
 		"close": close,
 		"book_value_per_share": bvps,
 		"percent_to_book": None if (close is None or not close or bvps is None)
 			else 100*(bvps - close)/close,
-		"trailing_pe": _safe(TMK.trailingPE),
-		"current_ratio": _safe(lambda: TMK.profile()["currentRatio"]),
-		"revenue": _safe(lambda: TMK.income()[0]["Revenue"]),
-		"eps_growth_percent": _eps_growth_percent(eps_years),
+		"trailing_pe": pe,
+		"current_ratio": current_ratio,
+		"revenue": revenue,
+		"eps_growth_percent": eps_growth,
 	}
 
 
