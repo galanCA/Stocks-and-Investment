@@ -207,6 +207,19 @@ class TestCheckpointResume:
         assert resumed.fetched == []
         assert transport.appends == 1
 
+    def test_can_export_saved_candidates_after_configuring_the_sheet(self, tmp_path):
+        options = dict(tickers=["TEST1"], sleeper=no_sleep, checkpoint_path=tmp_path / "run.json")
+        assert run_scan("watchlist", data_source=FakeUniverseSource(), **options) == ["TEST1"]
+
+        transport = FakeSheetsTransport()
+        client = SheetsClient("sheet-id", "Research", transport=transport)
+        source = FakeUniverseSource(passing=())
+        assert run_scan("watchlist", data_source=source, sheets_client=client, **options) == ["TEST1"]
+        assert source.fetched == []
+        [(operation, spreadsheet, tab, rows)] = transport.calls
+        assert (operation, spreadsheet, tab) == ("append", "sheet-id", "Research")
+        assert rows[2][:2] == ["TEST1", 10.0]
+
     def test_separate_runs_append_distinct_blocks_even_with_no_candidates(self, tmp_path):
         transport = FakeSheetsTransport()
         client = SheetsClient("sheet-id", "Research", transport=transport)
