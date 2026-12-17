@@ -110,17 +110,13 @@ From the repository root:
 
 ```sh
 # the Screener: watchlist mode
-python -m stocks_investment.value_investment_lookup
+python -m stocks_investment.scanner watchlist --tickers KO AAPL MSFT
 ```
 
-Screens the watchlist (the default list in `main()` is currently
-`["AAPL", "TSLA"]`; there is no CLI flag — import and call
-`main(ticker_list=[...])` for a different one, or edit the default),
-prints the per-criterion verdicts, and when the research sheet is
-configured appends the dated run block. Unconfigured, it still screens
-and prints, reporting `Research sheet not configured; skipping the
-write`. Screening fetches live data through the yfinance boundary
-(ADR-0003) and needs the core tier installed.
+The scanner prints the per-criterion verdicts and passing tickers. When
+the research sheet is configured, it appends a dated Run block. Screening
+uses the core tier; Sheets export requires the full tier. See Universe
+scans below for thresholds and checkpoint options.
 
 ```sh
 # the portfolio tracker
@@ -147,13 +143,12 @@ pytest
 from the repository root (`pytest.ini` wires the package path, so the
 bare invocation works). The suite is offline by mandate (ADR-0006): no
 network — tests inject fixture data through the data-source boundary
-instead of calling live APIs. Full suite today: 207 tests.
+instead of calling live APIs.
 
 ## How it works
 
-One seam holds the package together (ADR-0002): **every network call
-passes through `stocks_investment/data_source.py` — the only
-network-facing module.** The stock class, the Screener, the portfolio
+Equity market and listing requests go through
+`stocks_investment/data_source.py` (ADR-0002). The stock class, the Screener, the portfolio
 tracker, and the tradebill consume data through that boundary and never
 fetch directly. Production wraps yfinance (ADR-0003 — free, no API key,
 and the old pandas-datareader/Financial-Modeling-Prep/scraper sources
@@ -179,11 +174,10 @@ hours-long scans over thousands of tickers, checkpointed and resumable,
 pacing per-ticker fetches politely against provider throttling.
 
 ```text
-python -m stocks_investment.scanner watchlist --tickers KO AAPL MSFT
 python -m stocks_investment.scanner sp500
 python -m stocks_investment.scanner nasdaq
 python -m stocks_investment.scanner other
-python -m stocks_investment.scanner full --checkpoint .checkpoints/full-2026-12-17.json
+python -m stocks_investment.scanner full --checkpoint .checkpoints/full-first-run.json
 ```
 
 Repeat the same command with the same `--checkpoint` path to resume,
