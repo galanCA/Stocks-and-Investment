@@ -14,7 +14,6 @@ import datetime
 import numpy as np
 import requests
 from functools			import reduce
-from ftplib 			import FTP
 from math 				import sqrt
 from matplotlib.dates 	import  DateFormatter, WeekdayLocator, DayLocator, \
       							MinuteLocator, MONDAY, date2num
@@ -1402,58 +1401,11 @@ class cryptocurrency(Technical_Analysis):
 			self.trade_history = temp
 
 def getNASDAQTickerList():
-	ftp = FTP('ftp.nasdaqtrader.com')
-
-	# Test connection was successful
-	print(ftp.login())
-
-	ftp.cwd("SymbolDirectory")
-
-	lines = []
-	ftp.retrlines("RETR nasdaqlisted.txt", lines.append)
-
-	ftp.quit()
-
-	ticker_list = []
-	index = []
-	for l in lines:
-		ticker_list.append(l.split("|"))
-
-	ticker = pd.DataFrame(data=ticker_list[1:-1],
-							columns=ticker_list[0])
-
-	return ticker
+	# Moved behind the data-source boundary with ticket #35:
+	# YFinanceDataSource.nasdaq_tickers().
+	raise NotImplementedError("ticker universes live on the boundary (see scanner)")
 
 def getOtherTickerList():
-	ftp = FTP('ftp.nasdaqtrader.com')
-
-	# Test connection was successful
-	print(ftp.login())
-
-	ftp.cwd("SymbolDirectory")
-
-	#ftp.retrbinary("RETR nasdaqlisted.txt",open("nasdaqlisted.txt",wb).write)
-
-	lines = []
-	ftp.retrlines("RETR otherlisted.txt", lines.append)
-
-	#print (lines)
-
-	ftp.quit()
-
-	ticker_list = []
-	index = []
-	for l in lines:
-		ticker_list.append(l.split("|"))
-
-	ticker_list = ticker_list[0:-2]
-
-	ticker = pd.DataFrame(columns=ticker_list[0],
-							data=ticker_list[1:])
-	return ticker
-
-def getSP500TickerList():
-	data = pd.read_html('https://en.wikipedia.org/wiki/List_of_S%26P_500_companies')
-	table = data[0]
-	return table
-
+	# Moved behind the data-source boundary with ticket #35:
+	# YFinanceDataSource.other_tickers().
+	raise NotImplementedError("ticker universes live on the boundary (see scanner)")

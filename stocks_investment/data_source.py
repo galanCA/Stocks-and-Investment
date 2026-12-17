@@ -14,7 +14,10 @@ provider vocabulary. The canonical representation is a list of per-period
 dicts, each row carrying a 'date' key (ADR-0004), most recent first.
 """
 
+import io
+
 import pandas as pd
+import requests
 import yfinance
 
 
@@ -74,6 +77,26 @@ class DataSource:
 
         DatetimeIndex ascending, values are dividend amounts.
         """
+        raise NotImplementedError
+
+    def nasdaq_tickers(self):
+        """Return the NASDAQ-listed ticker table as a list of dicts.
+
+        Rows carry the exchange's columns, including 'Symbol' and the
+        'ETF' flag used to filter for common stocks.
+        """
+        raise NotImplementedError
+
+    def other_tickers(self):
+        """Return the other-exchanges ticker table as a list of dicts.
+
+        Rows carry 'NASDAQ Symbol' and the 'ETF' flag.
+        """
+        raise NotImplementedError
+
+    def sp500_tickers(self):
+        """Return the S&P 500 constituent table as a list of dicts
+        carrying 'Symbol'."""
         raise NotImplementedError
 
 
@@ -159,6 +182,42 @@ class YFinanceDataSource(DataSource):
         return yfinance.Ticker(ticker).dividends
 
     @staticmethod
+    def _nasdaq_trader_lines(filename):
+        """The NASDAQ trader FTP directory listing, split into rows."""
+        from ftplib import FTP
+
+        ftp = FTP("ftp.nasdaqtrader.com")
+        try:
+            ftp.login()
+            ftp.cwd("SymbolDirectory")
+            lines = []
+            ftp.retrlines("RETR %s" % filename, lines.append)
+        finally:
+            ftp.quit()
+        return [line.split("|") for line in lines]
+
+    def nasdaq_tickers(self):
+        rows = self._nasdaq_trader_lines("nasdaqlisted.txt")
+        return [dict(zip(rows[0], row)) for row in rows[1:-1]]
+
+    def other_tickers(self):
+        rows = self._nasdaq_trader_lines("otherlisted.txt")
+        return [dict(zip(rows[0], row)) for row in rows[1:-1]]
+
+    def sp500_tickers(self):
+        # Wikipedia rejects the default pandas user-agent with 403;
+        # fetch with our own and parse the HTML in memory
+        response = requests.get(
+            "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+            headers={
+                "User-Agent": "stocks-and-investment/revival (personal research screener)"
+            },
+        )
+        response.raise_for_status()
+        table = pd.read_html(io.StringIO(response.text))[0]
+        return table.to_dict("records")
+
+    @staticmethod
     def _statement_frame(api, timeline, annual_name, quarterly_name):
         return getattr(
             api, annual_name if timeline == "annual" else quarterly_name
@@ -214,3 +273,75 @@ class YFinanceDataSource(DataSource):
                 continue
             rows.append(row)
         return rows
+
+
+class BatchedPriceDataSource(YFinanceDataSource):
+    """Serves daily history from batch-prefetched chunks (ADR-0010):
+    a whole universe's prices land a chunk at a time, and per-ticker
+    requests are served from memory. Everything else (statements,
+    profile, dividends, universes) goes through the live per-ticker
+    path inherited from YFinanceDataSource.
+
+    The download callable is injectable for offline tests; it receives
+    (tickers, start, end) and returns {ticker: canonical daily frame}.
+    """
+
+    def __init__(self, tickers=None, chunk_size=100, start=None, end=None,
+            download=None):
+        super().__init__()
+        self.tickers = list(tickers) if tickers is not None else []
+        self.chunk_size = max(1, chunk_size)
+        self.start = start
+        self.end = end
+        self.download = download if download is not None else self._download_as_dict
+        self._cache = {}
+
+    def _chunk_for(self, ticker):
+        index = self.tickers.index(ticker)
+        start = (index // self.chunk_size) * self.chunk_size
+        return self.tickers[start:start + self.chunk_size]
+
+    def daily_history(self, ticker, start=None, end=None):
+        try:
+            chunk = self._chunk_for(ticker)
+        except ValueError:
+            chunk = [ticker]
+        if chunk[0] not in self._cache:
+            self._prefetch(chunk, start=start, end=end)
+        return self._cache[ticker].copy()
+
+    def _prefetch(self, chunk, start=None, end=None):
+        downloaded = self.download(
+            chunk, start=start or self.start, end=end or self.end
+        )
+        for chunk_ticker in chunk:
+            frame = downloaded.get(chunk_ticker)
+            if frame is None or frame.empty:
+                continue
+            self._cache[chunk_ticker] = frame
+
+    @staticmethod
+    def _download_as_dict(tickers, start=None, end=None):
+        """Batch download through yfinance, split per ticker into the
+        canonical daily-history frames."""
+        frame = yfinance.download(
+            list(tickers), start=start, end=end, interval="1d",
+            auto_adjust=False, threads=True, progress=False,
+        )
+        columns = ["Open", "High", "Low", "Close", "Adj Close", "Volume"]
+        result = {}
+        for ticker in tickers:
+            try:
+                if isinstance(frame.columns, pd.MultiIndex):
+                    sub = frame.xs(ticker, axis=1, level="Ticker")
+                else:
+                    sub = frame
+            except KeyError:
+                continue
+            if sub.empty:
+                continue
+            sub = sub[columns].dropna(how="all")
+            sub.index = pd.DatetimeIndex(sub.index.date)
+            sub.index.name = "Date"
+            result[ticker] = sub
+        return result
