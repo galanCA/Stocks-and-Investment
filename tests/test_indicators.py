@@ -62,7 +62,7 @@ class TestSMA:
         sma = tck.SMA(price="Close", period=5, plot_data=False)
         assert len(sma) == 15
         assert sma[0] == pytest.approx(3.0)  # (1+2+3+4+5)/5
-        assert sma[-1] == pytest.approx(17.5)  # (15+16+17+18+19)/5
+        assert sma[-1] == pytest.approx(17.0)  # (15+16+17+18+19)/5 — the last full window
 
 
 class TestEMA:
@@ -85,9 +85,12 @@ class TestEMA:
 class TestRSI:
     def test_default_price_column_works(self):
         # The old case-check rejected its own default ("Close" != "close").
-        source = FakeDataSource(closes=[10.0, 11.0, 12.0, 11.0, 13.0, 14.0, 15.0])
+        source = FakeDataSource(
+            closes=[10.0, 11.0, 12.0, 11.0, 13.0, 14.0, 15.0, 16.0, 12.0, 17.0,
+                    18.0, 13.0, 19.0, 20.0, 21.0, 15.0, 22.0, 23.0, 14.0, 24.0]
+        )
         tck = make_stock(source)
-        rsi = tck.RSI(plot_data=False)
+        rsi = tck.RSI(time_period=5, plot_data=False)
         assert len(rsi) > 0
         assert all(0 <= value <= 100 for value in rsi)
 

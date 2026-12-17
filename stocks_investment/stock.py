@@ -469,32 +469,30 @@ class Technical_Analysis(object):
 			j = interval.seconds
 			L = len(self.trade_history["date"])
 			for i in range(0, L, j):
-				if (i+j) > L:
-					j = L-i-1
+				end = min(i+j, L)
+				if end == i:
+					continue
 				trade_interval["date"].append(self.trade_history["date"][i])
 				trade_interval["open"].append(self.trade_history["open"][i])
-				trade_interval["high"].append(max(self.trade_history["high"][i:i+j]))
-				trade_interval["low"].append(min(self.trade_history["low"][i:i+j]))
-				trade_interval["close"].append(self.trade_history["close"][i+j])
+				trade_interval["high"].append(max(self.trade_history["high"][i:end]))
+				trade_interval["low"].append(min(self.trade_history["low"][i:end]))
+				trade_interval["close"].append(self.trade_history["close"][end-1])
 
 			return trade_interval
 
 		elif interval.days:
-			j =  interval.days*3600 
-			print (j)
+			j =  interval.days*86400
 
 			L = len(self.trade_history["date"])
-			print ("Length ",L)
 			for i in range(0, L, j):
-				if (i+j) > L:
-					j = L-i-1
-
-				print (i, i+j)
+				end = min(i+j, L)
+				if end == i:
+					continue
 				trade_interval["date"].append(self.trade_history["date"][i])
 				trade_interval["open"].append(self.trade_history["open"][i])
-				trade_interval["high"].append(max(self.trade_history["high"][i:i+j]))
-				trade_interval["low"].append(min(self.trade_history["low"][i:i+j]))
-				trade_interval["close"].append(self.trade_history["close"][i+j])
+				trade_interval["high"].append(max(self.trade_history["high"][i:end]))
+				trade_interval["low"].append(min(self.trade_history["low"][i:end]))
+				trade_interval["close"].append(self.trade_history["close"][end-1])
 
 			return trade_interval
 
@@ -508,8 +506,8 @@ class Technical_Analysis(object):
 	def SMA(self, price="Close", period=20, plot_data = True):
 		sma = []
 		for i in range(period,len(self.trade_history[price])):
-			# take the average of i-period to i-1 (the minus 1 acounts for the start of 0)
-			temp = reduce(lambda x, y: x+y, self.trade_history[price][i-period:i-1])/float(period)
+			# average of the exact period-sized window ending at i
+			temp = reduce(lambda x, y: x+y, self.trade_history[price][i-period:i])/float(period)
 
 			sma.append(temp)
 
@@ -524,10 +522,10 @@ class Technical_Analysis(object):
 		sma = self.SMA(price=price, period=period, plot_data=False)
 		K = (2/(float(period)+1))
 		ema = []
-		ema.append((self.trade_history[price][period]*K)+(sma[0]*(1-K)))
+		ema.append((self.trade_history[price].iloc[period]*K)+(sma[0]*(1-K)))
 
 		for i in range(period+1, len(self.trade_history[price])):
-			ema.append( (self.trade_history[price][i]*K) + ema[-1]*(1-K) )
+			ema.append( (self.trade_history[price].iloc[i]*K) + ema[-1]*(1-K) )
 
 		if plot_data:
 			self.__checkPlot()
@@ -545,7 +543,7 @@ class Technical_Analysis(object):
 		MACD_signal = []
 		K = (2/(float(signal)+1))
 
-		sma = reduce(lambda x,y:x+y,MACD_line[0:signal-1])/float(signal)
+		sma = reduce(lambda x,y:x+y,MACD_line[0:signal])/float(signal)
 
 		MACD_signal.append( (MACD_line[signal]*K) + (sma*(1-K)) )
 
@@ -612,10 +610,9 @@ class Technical_Analysis(object):
 		return breach_number
 
 	def RSI(self, price_use="Close",time_period=14, plot_data = True):
-
-		if (price_use != "close"): # or (price_use != "open"):
-			raise Exception("price choose its not correct") 
-
+		'''
+		Relative strength index over the given price column
+		'''
 		RSI_value = []
 		for i in range(len(self.trade_history[price_use]),time_period,-1):
 			[up_gain, down_gain] = self.price_difference(self.trade_history[price_use][(i-time_period):i])
@@ -632,7 +629,7 @@ class Technical_Analysis(object):
 			RSI_value.append(100 - 100/(1+RS))
 
 		if plot_data:
-			self.__techincal_plot(self.trade_history["date"][time_period:len(self.trade_history[price_use])], RSI_value)
+			self.__techincal_plot(self.trade_history.index[time_period:len(self.trade_history[price_use])], RSI_value)
 
 		return RSI_value
 
@@ -642,6 +639,11 @@ class Technical_Analysis(object):
 		pass
 
 	def price_difference(self, price):
+		'''
+		Split consecutive differences into gains and losses. Accepts any
+		indexed series (pandas slices included) by taking positions.
+		'''
+		price = list(price)
 		diff = []
 
 		for i in range(0,len(price)-1):
@@ -658,15 +660,20 @@ class Technical_Analysis(object):
 		return [up_gain, down_gain]
 		
 	def Bolli_Bands(self, period=20, std_multipliyer=2, plot_data=True):
-		sma = self.SMA(period=period, plot_data= False)
-		upper_band = sma + (np.std(sma)*std_multipliyer)
-		lower_band = sma - (np.std(sma)*std_multipliyer)
+		'''
+		Bollinger bands: SMA with standard-deviation envelopes, arrays
+		aligned to the SMA values
+		'''
+		sma = np.asarray(self.SMA(period=period, plot_data= False))
+		std = np.std(sma)*std_multipliyer
+		upper_band = sma + std
+		lower_band = sma - std
 
 		if plot_data:
-			time = self.trade_history["date"][time_period:len(self.trade_history[price_use])]
+			time = self.trade_history.index[period:len(self.trade_history["Close"])]
 			self.__techincal_plot(time, sma)
 			self.__techincal_plot(time, upper_band)
-			self.__techincal_plot(time, lower_bands)
+			self.__techincal_plot(time, lower_band)
 
 		return [sma, upper_band, lower_band]
 
@@ -798,6 +805,13 @@ class Technical_Analysis(object):
 		"""
 
 		macd = fmacd[2]
+
+		# position-indexed access: take plain lists of the candles
+		date = list(date)
+		open = list(open)
+		close = list(close)
+		high = list(high)
+		low = list(low)
 
 		OFFSET = width / 2.0
 
@@ -933,6 +947,13 @@ class Technical_Analysis(object):
 		"""
 
 		OFFSET = width / 2.0
+
+		# position-indexed access: take plain lists of the candles
+		date = list(date)
+		open = list(open)
+		close = list(close)
+		high = list(high)
+		low = list(low)
 
 		lines = []
 		patches = []
