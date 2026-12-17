@@ -33,3 +33,7 @@ ticket; its cryptocompare source is untouched by the revival.
   over current outstanding shares. Share-count changes across years are
   accepted as screening noise; the screener treats EPS-bearing years as
   the available history.
+- Yahoo's row names drift between releases (revenue has been served as
+  both 'Total Revenue' and 'Operating Revenue'); the boundary normalizes
+  synonyms to the canonical keys, so provider drift is absorbed in one
+  module.

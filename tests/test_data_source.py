@@ -12,6 +12,22 @@ from stocks_investment.data_source import YFinanceDataSource
 
 
 class TestEPSDerivation:
+    def test_revenue_falls_back_to_operating_revenue(self):
+        rows = [{"date": "2025-12-31", "Operating Revenue": 47.9e9}]
+        out = YFinanceDataSource._revenue_fallback(rows)
+        assert out[0]["Revenue"] == pytest.approx(47.9e9)
+
+    def test_existing_revenue_is_not_overwritten(self):
+        rows = [
+            {
+                "date": "2025-12-31",
+                "Revenue": 48.0e9,
+                "Operating Revenue": 47.0e9,
+            }
+        ]
+        out = YFinanceDataSource._revenue_fallback(rows)
+        assert out[0]["Revenue"] == pytest.approx(48.0e9)
+
     def test_derived_from_diluted_ni_over_shares(self):
         rows = [
             {"date": "2023-12-31", "Diluted NI Availto Com Stockholders": 10.0e9}
